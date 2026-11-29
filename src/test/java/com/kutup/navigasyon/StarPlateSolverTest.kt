@@ -311,7 +311,7 @@ class StarPlateSolverTest {
 
     /** Gercekci gorunur yildizlar: yillik aberasyon + atmosfer kirilmasi uygulanmis, ufkun ustundekiler. */
     private fun apparentStars(rng: Random, r: Array<DoubleArray>, zI: DoubleArray, epoch: Long, fovDeg: Double, w: Int, h: Int,
-                              detMag: Float, noisePx: Double, minAltDeg: Double): List<Star> {
+                              detMag: Float, noisePx: Double, minAltDeg: Double, withPlanets: Boolean = false): List<Star> {
         val f = (max(w, h) / 2.0) / tan(Math.toRadians(fovDeg) / 2)
         val jd = epoch / 86_400_000.0 + 2440587.5; val n = jd - 2451545.0
         val g = Math.toRadians(357.528 + 0.9856003 * n)
@@ -319,9 +319,12 @@ class StarPlateSolverTest {
         val eps = Math.toRadians(23.4393); val bb = 29.78 / 299_792.458
         val beta = doubleArrayOf(bb * sin(lam), -bb * cos(lam) * cos(eps), -bb * cos(lam) * sin(eps))
         val out = ArrayList<Star>()
-        for (i in 0 until catalog.size) {
-            if (catalog.mag[i] > detMag) continue
-            var v = doubleArrayOf(catalog.vec[3 * i], catalog.vec[3 * i + 1], catalog.vec[3 * i + 2])
+        val pls = if (withPlanets) PlanetCatalog.at(epoch, detMag.toDouble()) else emptyList()
+        for (i in 0 until catalog.size + pls.size) {
+            val isPl = i >= catalog.size
+            val magI = if (isPl) pls[i - catalog.size].mag else catalog.mag[i]
+            if (magI > detMag) continue
+            var v = if (isPl) pls[i - catalog.size].vec.copyOf() else doubleArrayOf(catalog.vec[3 * i], catalog.vec[3 * i + 1], catalog.vec[3 * i + 2])
             val d = v[0] * beta[0] + v[1] * beta[1] + v[2] * beta[2]
             v = doubleArrayOf(v[0] + beta[0] - d * v[0], v[1] + beta[1] - d * v[1], v[2] + beta[2] - d * v[2]).let { q -> val l = sqrt(q.sumOf { it * it }); DoubleArray(3) { q[it] / l } }
             val sa = v[0] * zI[0] + v[1] * zI[1] + v[2] * zI[2]
@@ -335,7 +338,7 @@ class StarPlateSolverTest {
             val x = (w - 1) / 2.0 + f * cam[0] / cam[2] + rng.nextGaussian() * noisePx
             val y = (h - 1) / 2.0 + f * cam[1] / cam[2] + rng.nextGaussian() * noisePx
             if (x < 0 || y < 0 || x >= w || y >= h) continue
-            out.add(Star(x.toFloat(), y.toFloat(), (10.0.pow(-0.4 * catalog.mag[i])).toFloat()))
+            out.add(Star(x.toFloat(), y.toFloat(), (10.0.pow(-0.4 * magI)).toFloat()))
         }
         return out
     }
@@ -399,5 +402,56 @@ class StarPlateSolverTest {
             solved, tried, hz[hz.size / 2], hz[(hz.size * 0.9).toInt()], sens[sens.size / 2]))
         assertTrue(solved >= tried / 2)
         assertTrue(hz[hz.size / 2] < 3.0)
+    }
+
+    /** Cok az yildiz (kadir <= 2.3) + gercek gezegenler karede: gezegen bilgisiyle cozum orani. */
+    @Test fun twilightPlanetsHelpSparseFields() {
+        val rng = Random(77)
+        val locator = ZenithLocator(solver)
+        fun cross(a: DoubleArray, b: DoubleArray) = doubleArrayOf(a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+        fun unit(a: DoubleArray): DoubleArray { val n = sqrt(a.sumOf { it * it }); return DoubleArray(3) { a[it] / n } }
+        var withP = 0; var withoutP = 0; var tried = 0
+        val errsP = ArrayList<Double>()
+        val w = 4000; val h = 3000
+        for (trial in 0 until 400) {
+            val lat = 41.0; val lon = 29.0
+            val day0 = 1_795_000_000_000L + (rng.nextDouble() * 365 * 86400e3).toLong()
+            val epoch = day0 - day0 % 86_400_000L + ((19.0 + rng.nextDouble() - lon / 15.0) * 3_600_000.0).toLong()
+            // gezegen yonune bak (gercekte de en parlak noktaya dogrultulur)
+            val pl = PlanetCatalog.at(epoch, 1.0)
+            if (pl.isEmpty()) continue
+            val jd = ZenithFix.julianDateUt1(epoch)
+            val lst = Math.toRadians(lon) + ZenithFix.greenwichApparentSiderealTime(jd)
+            val la = Math.toRadians(lat)
+            val east = doubleArrayOf(-sin(lst), cos(lst), 0.0)
+            val north = doubleArrayOf(-sin(la) * cos(lst), -sin(la) * sin(lst), cos(la))
+            val upW = doubleArrayOf(cos(la) * cos(lst), cos(la) * sin(lst), sin(la))
+            val pnm = ZenithFix.precessionNutationMatrix(ZenithFix.julianDateTt(epoch))
+            // gezegenin tarih ekvatorundaki yonu -> azimut/yukseklik
+            val pv = pl[0].vec; val pt = DoubleArray(3) { i -> pnm[i][0] * pv[0] + pnm[i][1] * pv[1] + pnm[i][2] * pv[2] }
+            val altP = Math.toDegrees(asin(pt.indices.sumOf { pt[it] * upW[it] }))
+            if (altP !in 8.0..22.0) continue
+            val azP = atan2(pt.indices.sumOf { pt[it] * east[it] }, pt.indices.sumOf { pt[it] * north[it] })
+            val pitch = 12.0; val p = Math.toRadians(pitch)
+            val az = azP + (rng.nextDouble() - 0.5) * 0.5
+            val b = DoubleArray(3) { cos(p) * (sin(az) * east[it] + cos(az) * north[it]) + sin(p) * upW[it] }
+            val ww = unit(DoubleArray(3) { (upW[it] - sin(p) * b[it]) / cos(p) })
+            val q = cross(b, ww)
+            val x = DoubleArray(3) { q[it] }; val y = DoubleArray(3) { -ww[it] }
+            fun toIcrs(v: DoubleArray) = DoubleArray(3) { i -> pnm[0][i] * v[0] + pnm[1][i] * v[1] + pnm[2][i] * v[2] }
+            val xi = toIcrs(x); val yi = toIcrs(y); val zi = toIcrs(b); val zI = toIcrs(upW)
+            val r = Array(3) { i -> doubleArrayOf(xi[i], yi[i], zi[i]) }
+            val stars = apparentStars(rng, r, zI, epoch, 66.0, w, h, 2.3f, 0.5, 3.0, withPlanets = true)
+            if (stars.size < 6) continue
+            tried++
+            locator.planetsEnabled = false
+            if (locator.locate(stars, w, h, 66.0 * 1.02, pitch, 0.0, epoch, 0.1, 1.0, maxSolveMillis = 3000).ok) withoutP++
+            locator.planetsEnabled = true
+            val o = locator.locate(stars, w, h, 66.0 * 1.02, pitch, 0.0, epoch, 0.1, 1.0, maxSolveMillis = 3000)
+            if (o.ok) { withP++; errsP.add(ZenithFix.greatCircleKm(lat, lon, o.latitudeDeg, o.longitudeDeg)) }
+            if (tried >= 25) break
+        }
+        println("GEZEGENLER (kadir<=2.3, gezegen karede): gezegensiz %d/%d cozuldu, gezegenli %d/%d".format(withoutP, tried, withP, tried))
+        assertTrue(withP >= withoutP)
     }
 }

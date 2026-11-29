@@ -312,5 +312,11 @@ ile 11 km. Gercek alacakaranlik goruntusunde (yildiz sayisi, ufuk kontrasti) dog
 - GPS ILE DOGRULA (GPS Anti Spoof fikri): istege bagli, varsayilan kapali. Acikken her sonucun GPS'e gore GERCEK hatasi
   gosterilir ve sonuc gunlugune yazilir; kalibrasyon diyaloglari GPS konumuyla dolar. Konum hesabi GPS kullanmaz.
 - SONUC GUNLUGU (CSV): zaman, yontem, konum, tahmini hata, GPS, gercek hata, kalibrasyon, basinc, rota/hiz, ufuk.
-- Hareket duzeltmesi (running fix; Sextant - Celestial Nav fikri): rota + hiz girilirse Gunes olcumleri son olcum anina
-  ilerletilir. Simulasyon: 18.5 km/sa, 6 saatte duzeltmesiz medyan 44.7 km -> 2.7 km.
+- Hareket duzeltmesi (running fix) SunSolver.applyMotion olarak kodda duruyor; arayuzden kaldirildi (sabit gozlemci).
+
+## Dunya haritasi ve gezegenler
+- HARITA tusu (ana ekran): cevrimdisi dunya haritasi (Natural Earth 1:50m kara, kamu mali; assets/world_land_50m.bin),
+  tahmini konum + %68 hata cemberi, birlesik sonuc, GPS (dogrulama aciksa) ve her Gunes olcumunun konum cemberi
+  (merkez: Gunes'in tam altindaki nokta, yaricap: zenit uzakligi). Iki parmakla yakinlastirma/kaydirma.
+- Gezegenler (Merkur, Venus, Mars, Jupiter, Saturn): Astronomy Engine (MIT, Don Cross) ile cekim anindaki konumlari plaka
+  cozumunde eslestirmeye eklenir. Simulasyon: kadir <=2.3 seyrek alacakaranlik karelerinde cozum 13/23 -> 19/23.

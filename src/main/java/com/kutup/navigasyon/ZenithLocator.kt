@@ -23,6 +23,18 @@ data class ZenithOutcome(
  */
 class ZenithLocator(private val solver: StarPlateSolver) {
 
+    /** Cekim anindaki parlak gezegenleri cozucuye ver (alacakaranlikta en parlak noktalar cogu zaman gezegendir). */
+    /** Test/karsilastirma icin kapatilabilir. */
+    var planetsEnabled = true
+
+    private fun usePlanets(epochMillis: Long) {
+        if (!planetsEnabled) { solver.setExtraBodies(emptyList(), emptyList()); return }
+        try {
+            val ps = PlanetCatalog.at(epochMillis)
+            solver.setExtraBodies(ps.map { it.vec }, ps.map { it.mag })
+        } catch (e: Throwable) { solver.setExtraBodies(emptyList(), emptyList()) }
+    }
+
     /**
      * @param pitchDeg kamera ufuk ustu yuksekligi, @param rollDeg + = saat yonu (TiltEstimator ile ayni)
      * @param tiltSigmaDeg egim sensoru hatasi (1 sigma, derece)
@@ -45,6 +57,7 @@ class ZenithLocator(private val solver: StarPlateSolver) {
         correctRefraction: Boolean = true
     ): ZenithOutcome {
         if (stars.size < 8) return ZenithOutcome(false, message = "Yeterli yildiz yok (${stars.size}); en az ~8 gerekir")
+        usePlanets(epochMillis)
         val plate = solvePlate(stars, widthPx, heightPx, longSideFovDeg, maxSolveMillis)
             ?: return ZenithOutcome(false, message = "Yildizlar katalogla eslestirilemedi (bulut/isik kirliligi/yanlis gorus acisi?)")
         val alt = ZenithFix.boresightAltitudeDeg(upCam)
@@ -70,6 +83,7 @@ class ZenithLocator(private val solver: StarPlateSolver) {
         sensorUp: DoubleArray? = null, maxSolveMillis: Long = 10_000L
     ): ZenithOutcome {
         if (stars.size < 6) return ZenithOutcome(false, message = "Ufuk modu: yeterli yildiz yok (${stars.size})")
+        usePlanets(epochMillis)
         val plate = solvePlate(stars, widthPx, heightPx, longSideFovDeg, maxSolveMillis, minMatches = 6)
             ?: return ZenithOutcome(false, message = "Ufuk modu: yildizlar eslestirilemedi")
         val cx = (widthPx - 1) / 2.0; val cy = (heightPx - 1) / 2.0
@@ -119,6 +133,7 @@ class ZenithLocator(private val solver: StarPlateSolver) {
         stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDeg: Double,
         knownLatDeg: Double, knownLonDeg: Double, epochMillis: Long, maxSolveMillis: Long = 10_000L
     ): DoubleArray? {
+        usePlanets(epochMillis)
         val plate0 = solvePlate(stars, widthPx, heightPx, longSideFovDeg, maxSolveMillis) ?: return null
         val z = ZenithFix.zenithIcrs(knownLatDeg, knownLonDeg, epochMillis)
         fun camUp(r: Array<DoubleArray>) = DoubleArray(3) { k -> r[0][k] * z[0] + r[1][k] * z[1] + r[2][k] * z[2] } // cam = R^T cel

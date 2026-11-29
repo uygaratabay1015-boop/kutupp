@@ -190,6 +190,7 @@ class MainActivity : AppCompatActivity() {
     private var latestAnnotatedBitmap: Bitmap? = null
     private var polarStations: List<PolarStation> = emptyList()
     private var lastEstimatedLatitude: Double? = null
+    private var lastEstimatedErrKm: Double = 0.0
     private var lastEstimatedLongitude: Double? = null
     private var isProcessing = false
 
@@ -783,14 +784,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ------------------------------------------------------------------ hareket (running fix)
-    /** (rota derece, hiz km/sa). Hiz bos/0: sabit gozlemci. */
-    private fun motionInputs(): Pair<Double, Double> {
-        val c = findViewById<EditText>(R.id.courseInput).text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
-        val v = findViewById<EditText>(R.id.speedInput).text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
-        return ((c % 360.0) + 360.0) % 360.0 to v.coerceIn(0.0, 1000.0)
-    }
-
     // ------------------------------------------------------------------ GPS ile dogrulama (yalnizca test; varsayilan kapali)
     private var lastGps: android.location.Location? = null
     private var gpsCheckOn = false
@@ -837,13 +830,12 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
         val g = if (gpsCheckOn) freshGps() else null
         val trueErr = g?.let { ZenithFix.greatCircleKm(lat, lon, it.latitude, it.longitude) }
-        val (c, v) = motionInputs()
-        val line = String.format(Locale.US, "%s,%s,%.6f,%.6f,%.2f,%s,%s,%s,%s,%s,%.1f,%.1f,%.1f,%s",
+        val line = String.format(Locale.US, "%s,%s,%.6f,%.6f,%.2f,%s,%s,%s,%s,%s,%.1f,%s",
             java.time.Instant.now().toString(), kind, lat, lon, err68,
             g?.let { "%.6f".format(Locale.US, it.latitude) } ?: "", g?.let { "%.6f".format(Locale.US, it.longitude) } ?: "",
             g?.let { "%.0f".format(Locale.US, it.accuracy) } ?: "", trueErr?.let { "%.3f".format(Locale.US, it) } ?: "",
             if (tiltCalibration.isCalibrated(selectedDisplayRotationDeg)) "kalibreli" else "kalibresiz",
-            SunEphemeris.pressureHpa, c, v, if (useHorizon) "ufuk" else "")
+            SunEphemeris.pressureHpa, if (useHorizon) "ufuk" else "")
         val old = prefs.getString("result_log", "") ?: ""
         val lines = (old.lines().filter { it.isNotBlank() } + line).takeLast(500)
         prefs.edit().putString("result_log", lines.joinToString("\n")).apply()
@@ -854,7 +846,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val body = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getString("result_log", "") ?: ""
             contentResolver.openOutputStream(uri)?.use {
-                it.write(("zaman_utc,yontem,enlem,boylam,tahmini_hata68_km,gps_enlem,gps_boylam,gps_dogruluk_m,gercek_hata_km,kalibrasyon,basinc_hpa,rota,hiz_kmsa,ufuk\n" + body + "\n").toByteArray())
+                it.write(("zaman_utc,yontem,enlem,boylam,tahmini_hata68_km,gps_enlem,gps_boylam,gps_dogruluk_m,gercek_hata_km,kalibrasyon,basinc_hpa,ufuk\n" + body + "\n").toByteArray())
             }
             Toast.makeText(this, "Sonuc gunlugu kaydedildi", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) { Toast.makeText(this, "Kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show() }
@@ -874,7 +866,6 @@ class MainActivity : AppCompatActivity() {
     private fun recordFix(lat: Double, lon: Double, err68: Double, kind: String): String {
         logResult(kind, lat, lon, err68)
         val gps = gpsLine(lat, lon)
-        if (motionInputs().second > 0) return gps   // hareket halinde: farkli yerlerin sonuclari birlestirilmez
         return gps + recordFixCombined(lat, lon, err68, kind)
     }
 
@@ -894,9 +885,10 @@ class MainActivity : AppCompatActivity() {
     private fun sunResultText(note: String): String {
         val n = sunSightings.size
         if (n < 2) return "Gunes olcumu $n/2 kaydedildi. $note\nIkinci olcumu en az ~20 dk, tercihen 1-3 saat sonra alin (Gunesin yonu degismeli)."
-        val (courseDeg, speedKmh) = motionInputs()
-        val solveSet = SunSolver.applyMotion(sunSightings, courseDeg, speedKmh)
+        val solveSet: List<SunSighting> = sunSightings
         val fix = (if (n >= 4) SunSolver.solveWithBias(solveSet, 0.3) else null) ?: SunSolver.solve(solveSet) ?: return "Konum hesaplanamadi"
+        lastEstimatedLatitude = fix.latDeg; lastEstimatedLongitude = fix.lonDeg; lastEstimatedErrKm = fix.errorKm68
+        if (::showMapButton.isInitialized) showMapButton.isEnabled = true
         val span = (sunSightings.maxOf { it.epochMs } - sunSightings.minOf { it.epochMs }) / 60000L
         val sb = StringBuilder()
         sb.append(String.format(Locale.US, "KONUMUNUZ (GUNES, %d olcum)\n%.4f°%s  %.4f°%s\nTahmini hata: ~%.0f km",
@@ -911,14 +903,13 @@ class MainActivity : AppCompatActivity() {
         if (abs(fix.latDeg) < 12.0 && abs(decNow) < 4.0)
             sb.append("\nUYARI: ekvator yakini + ekinoks donemi: Gunes geometrisi kuzey/guneyi ayiramiyor, hata buyuk olabilir. Gece (yildiz) modunu kullanin.")
         if (!fix.ambiguous) {
-            val nb = if (speedKmh > 0) null else SunSolver.bestNextTime(solveSet, fix, System.currentTimeMillis())
+            val nb = SunSolver.bestNextTime(solveSet, fix, System.currentTimeMillis())
             if (nb != null && nb.expectedKm < fix.errorKm68 * 0.85) {
                 val hhmm = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(nb.epochMs))
                 sb.append(String.format(Locale.US, "\nEn iyi sonraki olcum: ~%s (yerel saat) -> beklenen hata ~%.0f km", hhmm, nb.expectedKm))
             }
         }
         if (note.isNotEmpty()) sb.append("\n").append(note)
-        if (speedKmh > 0) sb.append(String.format(Locale.US, "\nHareket duzeltmesi: rota %.0f°, %.1f km/sa (konum SON olcum anina ait)", courseDeg, speedKmh))
         if (!fix.ambiguous && n >= 3) sb.append(recordFix(fix.latDeg, fix.lonDeg, fix.errorKm68, "gunes"))
         else if (n >= 2) sb.append(gpsLine(fix.latDeg, fix.lonDeg))
         return sb.toString()
@@ -1516,6 +1507,7 @@ class MainActivity : AppCompatActivity() {
             )
             lastEstimatedLatitude = out.latitudeDeg
             lastEstimatedLongitude = out.longitudeDeg
+            lastEstimatedErrKm = out.errorKm68
             showMapButton.isEnabled = true
             setProcessingState(false)
         }
@@ -1670,6 +1662,7 @@ class MainActivity : AppCompatActivity() {
         )
         lastEstimatedLatitude = res.latitudeDeg
         lastEstimatedLongitude = res.longitudeDeg
+        lastEstimatedErrKm = e68
         showMapButton.isEnabled = true
     }
 
@@ -2142,6 +2135,10 @@ class MainActivity : AppCompatActivity() {
         calculateButton.isEnabled = !isProcessing && selectedBitmap != null
     }
 
+    /**
+     * Dunya haritasi: tahmini konum + hata cemberi (%68), birlesik sonuc, GPS (dogrulama aciksa) ve
+     * her Gunes olcumunun konum cemberi (merkez: Gunes'in tam altindaki nokta, yaricap: zenit uzakligi).
+     */
     private fun showEstimatedLocationOnMap() {
         val lat = lastEstimatedLatitude
         val lon = lastEstimatedLongitude
@@ -2149,46 +2146,28 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Once hesaplama yap", Toast.LENGTH_SHORT).show()
             return
         }
-        val markers = mutableListOf<MapMarker>()
-        markers.add(
-            MapMarker(
-                name = "Tahmini",
-                latitude = lat,
-                longitude = lon,
-                color = Color.parseColor("#FF5252"),
-                radiusPx = 8f
-            )
-        )
-        val nearest = nearestStation(lat, lon)
-        if (nearest != null) {
-            markers.add(
-                MapMarker(
-                    name = nearest.name,
-                    latitude = nearest.latitude,
-                    longitude = nearest.longitude,
-                    color = Color.parseColor("#FFD54F"),
-                    radiusPx = 6f
-                )
-            )
+        val pts = ArrayList<MapPoint>(); val circ = ArrayList<MapCircle>()
+        val err = lastEstimatedErrKm
+        pts.add(MapPoint(lat, lon, Color.rgb(255, 82, 82), "Tahmin (~%.0f km)".format(Locale.US, err)))
+        if (err > 0) circ.add(MapCircle(lat, lon, err, Color.rgb(255, 82, 82), "Hata cemberi %68"))
+        FixCombiner.combine(fixHistory, System.currentTimeMillis())?.let { c ->
+            if (c.count >= 2) {
+                pts.add(MapPoint(c.latDeg, c.lonDeg, Color.rgb(255, 213, 79), "Birlesik (${c.count})"))
+                circ.add(MapCircle(c.latDeg, c.lonDeg, c.err68Km, Color.rgb(255, 213, 79), "Birlesik hata cemberi", dashed = true))
+            }
         }
-        for (s in polarStations.take(10)) {
-            markers.add(
-                MapMarker(
-                    name = s.name,
-                    latitude = s.latitude,
-                    longitude = s.longitude,
-                    color = Color.parseColor("#42A5F5"),
-                    radiusPx = 4f
-                )
-            )
+        if (gpsCheckOn) freshGps()?.let { pts.add(MapPoint(it.latitude, it.longitude, Color.rgb(64, 196, 255), "GPS")) }
+        var sunCircles = 0
+        for (sg in sunSightings) {
+            val (sLat, sLon) = SunEphemeris.subSolarPoint(sg.epochMs)
+            val t = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(sg.epochMs))
+            circ.add(MapCircle(sLat, sLon, sg.zenithDeg * 111.195, Color.rgb(255, 160, 0), "Gunes konum cemberi", dashed = false))
+            pts.add(MapPoint(sLat, sLon, Color.rgb(255, 160, 0), "Gunes altı $t"))
+            sunCircles++
         }
-        val label = String.format(
-            Locale.US,
-            "Tahmini: %.2f°, %.2f°",
-            lat,
-            lon
-        )
-        MiniMapView.showFullscreenMap(this, markers, label)
+        val span = maxOf(300.0, err * 12.0)
+        val footer = "Iki parmakla yakinlastir/kaydir | Turuncu: Gunes cemberleri ($sunCircles) | Kara: Natural Earth"
+        WorldMapView.show(this, pts, circ, footer, lat, lon, span)
     }
 
     /**

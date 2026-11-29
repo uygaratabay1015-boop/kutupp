@@ -39,7 +39,7 @@ object ZenithFix {
 
     private const val ARCSEC = PI / (180.0 * 3600.0)
     private const val TWO_PI = 2.0 * PI
-    private const val EARTH_RADIUS_KM = 6371.0088
+    const val EARTH_RADIUS_KM = 6371.0088
 
     // ------------------------------------------------------------ zaman / astronomi
 

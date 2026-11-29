@@ -73,6 +73,18 @@ class StarPlateSolver(
 
     private val patPos: IntArray = IntArray(catalog.size) { -1 }.also { arr -> patIdx.forEachIndexed { p, c -> arr[c] = p } }
 
+    /**
+     * Cekim anina ait ek cisimler (gezegenler): yalnizca eslestirme/dogrulamada kullanilir, desen veritabaninda yok.
+     * Indeksleri catalog.size'dan baslar.
+     */
+    @Volatile private var extraVec: DoubleArray = DoubleArray(0)
+    @Volatile private var extraMag: FloatArray = FloatArray(0)
+
+    fun setExtraBodies(vecs: List<DoubleArray>, mags: List<Float>) {
+        val v = DoubleArray(vecs.size * 3); for (k in vecs.indices) { v[3 * k] = vecs[k][0]; v[3 * k + 1] = vecs[k][1]; v[3 * k + 2] = vecs[k][2] }
+        extraVec = v; extraMag = mags.toFloatArray()
+    }
+
     // Dec'e gore sirali katalog (dogrulama icin hizli yakin yildiz arama)
     private val byDec: IntArray = (0 until catalog.size).sortedBy { catalog.decDeg[it] }.toIntArray()
     private val decSorted: DoubleArray = DoubleArray(catalog.size) { catalog.decDeg[byDec[it]] }
@@ -199,6 +211,12 @@ class StarPlateSolver(
             }
             lo++
         }
+        val ev = extraVec; val em = extraMag
+        for (k in em.indices) {
+            if (em[k] > maxMag) continue
+            val d = ev[3 * k] * w[0] + ev[3 * k + 1] * w[1] + ev[3 * k + 2] * w[2]
+            if (d >= cosTol) { val ang = acos(d.coerceIn(-1.0, 1.0)); if (ang < bestD) { bestD = ang; bestI = catalog.size + k } }
+        }
         return Pair(bestI, bestD)
     }
 
@@ -224,7 +242,7 @@ class StarPlateSolver(
             for (o in obs) {
                 val w = mulVec(r, camVec(o, cx, cy, f, k1))
                 val (i, _) = nearestCatalog(w, Math.toRadians(tol), maxMag)
-                if (i >= 0 && used.add(i)) { matchedObs.add(o); matchedCel.add(doubleArrayOf(catalog.vec[3 * i], catalog.vec[3 * i + 1], catalog.vec[3 * i + 2])) }
+                if (i >= 0 && used.add(i)) { matchedObs.add(o); matchedCel.add(starVec(i)) }
             }
             if (matchedObs.size < 4) return null
             fun cost(ff: Double, kk: Double = k1): Pair<Double, Array<DoubleArray>> {
@@ -482,7 +500,10 @@ class StarPlateSolver(
         return doubleArrayOf(x / n, y / n, z / n)
     }
 
-    private fun starVec(i: Int) = doubleArrayOf(catalog.vec[3 * i], catalog.vec[3 * i + 1], catalog.vec[3 * i + 2])
+    private fun starVec(i: Int): DoubleArray {
+        if (i >= catalog.size) { val k = i - catalog.size; val ev = extraVec; return doubleArrayOf(ev[3 * k], ev[3 * k + 1], ev[3 * k + 2]) }
+        return doubleArrayOf(catalog.vec[3 * i], catalog.vec[3 * i + 1], catalog.vec[3 * i + 2])
+    }
 
     /** (a->i, b->j) icin ucuncu gozlem c ve katalog yildizi k bul: acilar uyusmali. */
     private fun catalogThird(cams: List<DoubleArray>, a: Int, b: Int, i: Int, j: Int): Pair<Int, Int>? {
