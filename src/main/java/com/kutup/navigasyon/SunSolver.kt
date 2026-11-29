@@ -43,7 +43,23 @@ object SunSolver {
         return c
     }
 
+    /** Saglam cozum: >=5 olcumde, 3.5 sigmadan fazla sapan (parlama/oynama) olcumler en fazla 2 tane atilir. */
     fun solve(sightings: List<SunSighting>): SunFix? {
+        var cur = sightings
+        var fix = solveRaw(cur) ?: return null
+        repeat(2) {
+            if (cur.size < 5 || fix.ambiguous) return fix
+            val ps = cur.map { SunEphemeris.position(it.epochMs) }
+            val z = cur.indices.map { i -> abs(SunEphemeris.zenithDistanceDeg(fix.latDeg, fix.lonDeg, ps[i]) - cur[i].zenithDeg) / cur[i].sigmaDeg }
+            val worst = z.indices.maxByOrNull { z[it] } ?: return fix
+            if (z[worst] < 3.5) return fix
+            cur = cur.filterIndexed { i, _ -> i != worst }
+            fix = solveRaw(cur) ?: return fix
+        }
+        return fix
+    }
+
+    private fun solveRaw(sightings: List<SunSighting>): SunFix? {
         if (sightings.size < 2) return null
         val ps = sightings.map { SunEphemeris.position(it.epochMs) }
         // 1) kaba izgara

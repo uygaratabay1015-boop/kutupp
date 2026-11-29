@@ -267,8 +267,24 @@ class MainActivity : AppCompatActivity() {
 
     // Sensorler arka planda calismaya devam edip bataryayi tuketmesin diye
     // yalnizca on plandayken dinlenir (startListening/stopListening idempotent).
+    // Barometre (cihaz ici): kirilma duzeltmesini yerel basinca gore olcekler (yuksek rakimda ~%20-40 fark).
+    private val pressureListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) { if (e.values.isNotEmpty()) SunEphemeris.pressureHpa = e.values[0].toDouble() }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+    private fun startPressure() {
+        try {
+            val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
+            sm.getDefaultSensor(android.hardware.Sensor.TYPE_PRESSURE)?.let { sm.registerListener(pressureListener, it, android.hardware.SensorManager.SENSOR_DELAY_NORMAL) }
+        } catch (e: Exception) { Log.w(TAG, "Barometre yok", e) }
+    }
+    private fun stopPressure() {
+        try { (getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager).unregisterListener(pressureListener) } catch (_: Exception) {}
+    }
+
     override fun onResume() {
         super.onResume()
+        startPressure()
         if (::compass.isInitialized) compass.startListening()
         if (::tiltSensor.isInitialized) tiltSensor.startListening()
         aimGuide.reset()
@@ -276,6 +292,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        stopPressure()
         aimHandler.removeCallbacks(aimTick)
         if (::compass.isInitialized) compass.stopListening()
         if (::tiltSensor.isInitialized) tiltSensor.stopListening()

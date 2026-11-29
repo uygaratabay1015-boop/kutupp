@@ -182,6 +182,23 @@ class SunSolverTest {
         assertTrue(nb.expectedKm < fix.errorKm68)
     }
 
+    @Test fun outlierSightingIsDropped() {
+        val lat = 41.0; val lon = 29.0
+        val s = listOf(7, 9, 11, 13, 15).mapIndexed { i, h -> val t = ms(2010, 3, 3, h)
+            SunSighting(t, SunEphemeris.zenithDistanceDeg(lat, lon, SunEphemeris.position(t)) + (if (i == 2) 1.5 else 0.0), 0.05) }
+        val f = SunSolver.solve(s)!!
+        assertTrue("aykiri atilmadi", ZenithFix.greatCircleKm(lat, lon, f.latDeg, f.lonDeg) < 10.0)
+        assertEquals(4, f.count)
+    }
+
+    @Test fun pressureScalesRefraction() {
+        val a = SunEphemeris.refractionDeg(10.0)
+        SunEphemeris.pressureHpa = 800.0
+        val b = SunEphemeris.refractionDeg(10.0)
+        SunEphemeris.pressureHpa = 1010.0
+        assertEquals(a * 800.0 / 1010.0, b, 1e-9)
+    }
+
     @Test fun detectsSunCentroid() {
         val w = 1200; val h = 900
         val rng = Random(5)

@@ -54,9 +54,13 @@ object SunEphemeris {
     }
 
     /** Gorunen (kirilmali) yukseklikten kirilma duzeltmesi (derece, Bennett; 1010 hPa, 10 C). */
+    /** Yerel hava basinci (hPa): telefonun barometresinden; kirilma bununla orantili olceklenir. Varsayilan 1010. */
+    @Volatile var pressureHpa: Double = 1010.0
+        set(v) { field = v.coerceIn(500.0, 1090.0) }
+
     fun refractionDeg(apparentAltDeg: Double): Double {
         val h = apparentAltDeg.coerceAtLeast(-1.0)
-        return 1.02 / tan((h + 10.3 / (h + 5.11)) * D2R) / 60.0
+        return 1.02 / tan((h + 10.3 / (h + 5.11)) * D2R) / 60.0 * (pressureHpa / 1010.0)
     }
 
     /** Olculen (gorunen) zenit uzakligindan geometrik, geosentrik zenit uzakligi (kirilma + paralaks). */
