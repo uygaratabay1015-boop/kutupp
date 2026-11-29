@@ -92,10 +92,10 @@ class SunSolverTest {
     private fun nrm(a: DoubleArray): DoubleArray { val n = Math.sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]); return doubleArrayOf(a[0]/n, a[1]/n, a[2]/n) }
 
     /** Gunes ortada olacak sekilde kamera kur; sabit egim sapmasi (derece) ve gurultu ekle. */
-    private fun biasSightings(lat: Double, lon: Double, hours: List<Int>, biasDeg: Double, noise: Double, rng: Random, offDeg: Double = 1.0, biasVec: DoubleArray? = null): List<SunSighting> {
+    private fun biasSightings(lat: Double, lon: Double, hours: List<Int>, biasDeg: Double, noise: Double, rng: Random, offDeg: Double = 1.0, biasVec: DoubleArray? = null, day: Triple<Int, Int, Int> = Triple(2010, 3, 3), compassSigma: Double? = null): List<SunSighting> {
         val bd = biasVec ?: doubleArrayOf(rng.nextGaussian(), rng.nextGaussian(), rng.nextGaussian()).let { nrm(it) }.map { it * Math.toRadians(biasDeg) }.toDoubleArray()
         return hours.map { h ->
-            val t = ms(2010, 3, 3, h)
+            val t = ZonedDateTime.of(day.first, day.second, day.third, 0, 0, 0, 0, ZoneOffset.UTC).plusHours(h.toLong()).toInstant().toEpochMilli()
             val p = SunEphemeris.position(t)
             val z = SunEphemeris.zenithDistanceDeg(lat, lon, p); val az = Math.toRadians(SunEphemeris.azimuthDeg(lat, lon, p))
             val alt = Math.toRadians(90.0 - z)
@@ -109,7 +109,7 @@ class SunSolverTest {
             val upMeas = nrm(doubleArrayOf(upTrue[0] + bd[0] + rng.nextGaussian()*Math.toRadians(noise), upTrue[1] + bd[1] + rng.nextGaussian()*Math.toRadians(noise), upTrue[2] + bd[2] + rng.nextGaussian()*Math.toRadians(noise)))
             val vTrue = doubleArrayOf(0.0, 0.0, 1.0)   // Gunes tam merkezde
             SunSighting(t, SunEphemeris.trueZenithDistanceDeg(Math.toDegrees(Math.acos((nrm(upMeas)[0]*vTrue[0]+nrm(upMeas)[1]*vTrue[1]+nrm(upMeas)[2]*vTrue[2]).coerceIn(-1.0,1.0)))),
-                Math.hypot(noise, 0.3), null, upMeas, vTrue, Math.hypot(noise, 0.03))
+                Math.hypot(noise, 0.3), compassSigma?.let { Math.toDegrees(az) + rng.nextGaussian() * it }, upMeas, vTrue, Math.hypot(noise, 0.03))
         }
     }
 
@@ -197,6 +197,38 @@ class SunSolverTest {
         val b = SunEphemeris.refractionDeg(10.0)
         SunEphemeris.pressureHpa = 1010.0
         assertEquals(a * 800.0 / 1010.0, b, 1e-9)
+    }
+
+    @Test fun tenSitesDayReport() {
+        data class Site(val name: String, val lat: Double, val lon: Double, val day: Triple<Int, Int, Int>)
+        val sites = listOf(
+            Site("Istanbul", 41.0, 29.0, Triple(2026, 11, 29)), Site("Ankara", 39.9, 32.8, Triple(2026, 6, 21)),
+            Site("Londra", 51.5, -0.1, Triple(2026, 6, 21)), Site("New York", 40.7, -74.0, Triple(2026, 9, 22)),
+            Site("Sydney", -33.9, 151.2, Triple(2026, 12, 21)), Site("Cape Town", -33.9, 18.4, Triple(2026, 12, 21)),
+            Site("Quito", -0.2, -78.5, Triple(2026, 3, 20)), Site("Singapur", 1.35, 103.8, Triple(2026, 3, 20)),
+            Site("Reykjavik", 64.1, -21.9, Triple(2026, 6, 21)), Site("Tokyo", 35.7, 139.7, Triple(2026, 10, 10)),
+            Site("(Quito Haz)", -0.2, -78.5, Triple(2026, 6, 21)), Site("(Singapur Haz)", 1.35, 103.8, Triple(2026, 6, 21)))
+        println("GUNDUZ (konum | kalibresiz 0.25 deg sapma+tripod | kalibreli tripod | kalibreli elde)")
+        val tot = Array(3) { ArrayList<Double>() }
+        for (st in sites) {
+            val res = Array(3) { ArrayList<Double>() }
+            for (seed in 1L..20L) {
+                val rng = Random(seed * 13 + st.lat.toLong())
+                val hrs = listOf(9, 11, 13, 15).map { Math.round(it - st.lon / 15.0).toInt() }
+                fun run(bias: Double, noise: Double, withBias: Boolean, idx: Int) {
+                    val sg = biasSightings(st.lat, st.lon, hrs, bias, noise, rng, day = st.day, compassSigma = 15.0).filter { val alt = 90 - SunEphemeris.trueZenithDistanceDeg(Math.toDegrees(Math.acos(nrm(it.upCam!!)[2]))); alt in 10.0..80.0 }
+                    if (sg.size < 2) return
+                    val f = (if (withBias && sg.size >= 4) SunSolver.solveWithBias(sg) else null) ?: SunSolver.solve(sg) ?: return
+                    res[idx].add(ZenithFix.greatCircleKm(st.lat, st.lon, f.latDeg, f.lonDeg))
+                }
+                run(0.25, 0.03, true, 0); run(0.05, 0.03, false, 1); run(0.05, 0.1, false, 2)
+            }
+            if (!st.name.startsWith("(")) for (i in 0..2) tot[i].addAll(res[i])
+            fun md(l: List<Double>) = if (l.isEmpty()) "yok" else "%5.1f km".format(l.sorted()[l.size / 2])
+            println("  %-10s | %s | %s | %s (n=%d)".format(st.name, md(res[0]), md(res[1]), md(res[2]), res[0].size))
+        }
+        fun md(l: List<Double>) = "%5.1f km (p90 %5.1f)".format(l.sorted()[l.size / 2], l.sorted()[(l.size * 0.9).toInt()])
+        println("  TUMU       | %s | %s | %s".format(md(tot[0]), md(tot[1]), md(tot[2])))
     }
 
     @Test fun detectsSunCentroid() {
