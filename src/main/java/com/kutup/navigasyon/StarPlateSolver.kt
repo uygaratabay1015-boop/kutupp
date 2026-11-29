@@ -403,6 +403,65 @@ class StarPlateSolver(
     }
 
     /**
+     * Ufka yakin (alacakaranlik/ufuk modu) karelerde: kirilma + aberasyon modeliyle donme VE odak uzakligi birlikte uydurulur.
+     * Duz plaka cozumu, alcak yildizlarin farkli kirilmasini gorus acisi hatasi (~%0.1-0.3) olarak emer; ufuk dikeyi
+     * merkezden uzakta oldugu icin bu dogrudan konum hatasina doner. [minAltDeg] ustundeki eslesen yildizlar kullanilir.
+     */
+    fun refineWithRefraction(
+        stars: List<Star>, widthPx: Int, heightPx: Int, plate: PlateSolution, upCam: DoubleArray,
+        epochMillis: Long, minAltDeg: Double = 3.0
+    ): PlateSolution {
+        val beta = earthVelocityOverC(epochMillis)
+        val cx = (widthPx - 1) / 2.0; val cy = (heightPx - 1) / 2.0
+        val longPx = max(widthPx, heightPx) / 2.0
+        var f = longPx / tan(Math.toRadians(plate.longSideFovDeg) / 2.0)
+        val obs = stars.sortedByDescending { it.brightness }.take(40).map { Obs(it.x.toDouble(), it.y.toDouble()) }
+        val un = sqrt(upCam[0] * upCam[0] + upCam[1] * upCam[1] + upCam[2] * upCam[2])
+        val upN = doubleArrayOf(upCam[0] / un, upCam[1] / un, upCam[2] / un)
+        var r = plate.celFromCam
+        repeat(3) {
+            val z = mulVec(r, upN)
+            val used = HashSet<Int>()
+            val os = ArrayList<Obs>(); val apparent = ArrayList<DoubleArray>()
+            for (o in obs) {
+                val (i, _) = nearestCatalog(mulVec(r, camVec(o, cx, cy, f, plate.k1)), Math.toRadians(0.2), 6.0f)
+                if (i < 0 || !used.add(i)) continue
+                val v = aberrate(starVec(i), beta)
+                val sinAlt = (v[0] * z[0] + v[1] * z[1] + v[2] * z[2]).coerceIn(-1.0, 1.0)
+                val altDeg = Math.toDegrees(kotlin.math.asin(sinAlt))
+                if (altDeg < minAltDeg) continue
+                val rho = Math.toRadians(1.02 / tan(Math.toRadians(altDeg + 10.3 / (altDeg + 5.11))) / 60.0 * SunEphemeris.weatherScale())
+                val tx = z[0] - sinAlt * v[0]; val ty = z[1] - sinAlt * v[1]; val tz = z[2] - sinAlt * v[2]
+                val tn = sqrt(tx * tx + ty * ty + tz * tz)
+                if (tn < 1e-9) continue
+                val c = cos(rho); val sn = sin(rho)
+                os.add(o); apparent.add(doubleArrayOf(v[0] * c + sn * tx / tn, v[1] * c + sn * ty / tn, v[2] * c + sn * tz / tn))
+            }
+            if (os.size < 5) return plate.copy(celFromCam = r, longSideFovDeg = Math.toDegrees(2.0 * kotlin.math.atan(longPx / f)))
+            fun fitAt(ff: Double): Pair<Array<DoubleArray>, Double> {
+                val cams = os.map { camVec(it, cx, cy, ff, plate.k1) }
+                val rr = fitRotation(cams, apparent)
+                var ss = 0.0
+                for (k in cams.indices) { val wv = mulVec(rr, cams[k]); val a = apparent[k]; val d = 1.0 - (wv[0] * a[0] + wv[1] * a[1] + wv[2] * a[2]); ss += 2.0 * d }
+                return rr to ss
+            }
+            // odak olcegi: kaba + ince tarama (cok az yildizla da kararli)
+            var bestS = 0.0; var bestC = Double.MAX_VALUE
+            for (step in listOf(0.0005, 0.00005)) {
+                val c0 = bestS
+                for (k in -12..12) { val sc = c0 + k * step; val c = fitAt(f * (1 + sc)).second; if (c < bestC) { bestC = c; bestS = sc } }
+            }
+            f *= (1 + bestS)
+            r = fitAt(f).first
+        }
+        val fov = Math.toDegrees(2.0 * kotlin.math.atan(longPx / f))
+        val bore = mulVec(r, doubleArrayOf(0.0, 0.0, 1.0))
+        val ra = (Math.toDegrees(kotlin.math.atan2(bore[1], bore[0])) + 360.0) % 360.0
+        val dec = Math.toDegrees(kotlin.math.asin(bore[2].coerceIn(-1.0, 1.0)))
+        return plate.copy(celFromCam = r, longSideFovDeg = fov, boresightRaDeg = ra, boresightDecDeg = dec)
+    }
+
+    /**
      * Yillik sapinc (aberasyon): Dunya'nin yorunge hizi (~29.8 km/s) yildiz yonlerini <=20.5" kaydirir.
      * Gunes'in ekliptik boylamindan Dunya hiz vektoru / c (ICRS ekvatoral eksenleri).
      */

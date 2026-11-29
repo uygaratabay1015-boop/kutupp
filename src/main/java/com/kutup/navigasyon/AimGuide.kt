@@ -50,9 +50,28 @@ class AimGuide(
         if (on) { minPitchDeg = 8f; maxPitchDeg = 88f } else setFov(lastFov)
     }
 
+    var twilightMode = false
+        private set
+
+    /**
+     * Alacakaranlik/ufuk modu (gece): ufuk karenin alt kisminda gorunmeli, yildizlar ustte. Kisa kenar yarim acisindan
+     * birkac derece asagi: 6 .. (kisa yari aci - 4) derece.
+     */
+    fun setTwilightMode(on: Boolean) {
+        twilightMode = on
+        reset()
+        setFov(lastFov)
+    }
+
     fun setFov(longSideFovDeg: Float) {
         lastFov = longSideFovDeg
         if (sunMode) return
+        if (twilightMode) {
+            val shortHalf = Math.toDegrees(kotlin.math.atan(kotlin.math.tan(Math.toRadians(longSideFovDeg / 2.0)) * 0.75)).toFloat()
+            minPitchDeg = 6f
+            maxPitchDeg = (shortHalf - 4f).coerceAtLeast(10f)
+            return
+        }
         val lo = (longSideFovDeg / 2f + EDGE_MARGIN_DEG).coerceIn(45f, 65f)
         minPitchDeg = lo
         maxPitchDeg = 85f
@@ -71,7 +90,7 @@ class AimGuide(
             return AimState(0f, 0f, false, false, false, 0f, false, "Sensorler hazirlaniyor… telefonu yavasca tutun")
         }
         val pitchOk = tilt.pitchDeg in minPitchDeg..maxPitchDeg
-        val rollOk = sunMode || abs(tilt.rollDeg) <= rollTolDeg
+        val rollOk = sunMode || twilightMode || abs(tilt.rollDeg) <= rollTolDeg
         val steadyOk = tilt.spreadDeg <= steadySpreadDeg
         val allOk = pitchOk && rollOk && steadyOk
         if (allOk) {
@@ -88,6 +107,12 @@ class AimGuide(
             !steadyOk -> "Titriyor: sabitleyin (tripod veya bir yere dayayin)"
             !ready -> "Telefonu Gunese dogrultun, Gunes ekranin ORTASINDA olsun; sabit tutun…"
             else -> "Hazir! Gunes ortadaysa cekin"
+        } else if (twilightMode) when {
+            tilt.pitchDeg < minPitchDeg -> "Biraz yukari: ufuk karenin ALTINDA, yildizlar ustte gorunsun"
+            tilt.pitchDeg > maxPitchDeg -> "Biraz asagi: ufuk karede gorunmeli (%d° - %d° arasi)".format(minPitchDeg.toInt(), maxPitchDeg.toInt())
+            !steadyOk -> "Titriyor: kisa sabit tutun (ufuk modu titremeye dayanikli)"
+            !ready -> "Ufuk + yildizlar karede, sabit tutun…"
+            else -> "Hazir! Simdi cekin (alacakaranlik / ufuk)"
         } else when {
             tilt.pitchDeg < minPitchDeg -> "Telefonu gokyuzune dogru kaldirin (%d° - %d° arasi)".format(minPitchDeg.toInt(), maxPitchDeg.toInt())
             tilt.pitchDeg > maxPitchDeg -> "Biraz asagi indirin (%d° - %d° arasi)".format(minPitchDeg.toInt(), maxPitchDeg.toInt())

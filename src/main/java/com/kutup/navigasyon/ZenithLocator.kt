@@ -55,8 +55,61 @@ class ZenithLocator(private val solver: StarPlateSolver) {
         return ZenithOutcome(true, fix.latitudeDeg, fix.longitudeDeg, e68, e95, "Zenit yontemi", plateFinal, alt)
     }
 
-    fun solvePlate(stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDeg: Double, maxSolveMillis: Long = 10_000L): PlateSolution? =
-        solver.solve(stars, widthPx, heightPx, longSideFovDeg, maxMillis = maxSolveMillis)
+    fun solvePlate(stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDeg: Double, maxSolveMillis: Long = 10_000L, minMatches: Int = 8): PlateSolution? =
+        solver.solve(stars, widthPx, heightPx, longSideFovDeg, maxMillis = maxSolveMillis, minMatches = minMatches)
+
+    /**
+     * ALACAKARANLIK / UFUK modu: ayni karede yildizlar (kamera yonu) + deniz/duz ufuk (gercek dikey).
+     * Ivmeolcer kullanilmaz; ikisi ayni pozlamada oldugu icin titreme de etkisizdir (gemicilerin alacakaranlik olcumu).
+     * @param horizon ufuk dogrusu, yildizlarla AYNI piksel cercevesinde (optik merkez kaydirmasi uygulanmis)
+     * @param sensorUp varsa tutarlilik denetimi (>3 derece fark: ufuk yanlis, reddet)
+     */
+    fun locateWithHorizon(
+        stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDeg: Double,
+        horizon: HorizonLine, dipDeg: Double, epochMillis: Long, timeSigmaSec: Double,
+        sensorUp: DoubleArray? = null, maxSolveMillis: Long = 10_000L
+    ): ZenithOutcome {
+        if (stars.size < 6) return ZenithOutcome(false, message = "Ufuk modu: yeterli yildiz yok (${stars.size})")
+        val plate = solvePlate(stars, widthPx, heightPx, longSideFovDeg, maxSolveMillis, minMatches = 6)
+            ?: return ZenithOutcome(false, message = "Ufuk modu: yildizlar eslestirilemedi")
+        val cx = (widthPx - 1) / 2.0; val cy = (heightPx - 1) / 2.0
+        fun upFor(p: PlateSolution): DoubleArray? {
+            val f = (maxOf(widthPx, heightPx) / 2.0) / Math.tan(Math.toRadians(p.longSideFovDeg) / 2.0)
+            // ufuk uclarini cozucunun distorsiyon modeliyle duzelt (camVec ile ayni: a *= 1 + k1 r^2)
+            fun und(x: Double): DoubleArray {
+                val y = horizon.a * x + horizon.b
+                var a = (x - cx) / f; var b = (y - cy) / f
+                val sc = 1.0 + p.k1 * (a * a + b * b); a *= sc; b *= sc
+                return doubleArrayOf(cx + a * f, cy + b * f)
+            }
+            val p1 = und(widthPx * 0.1); val p2 = und(widthPx * 0.9)
+            val la = (p2[1] - p1[1]) / (p2[0] - p1[0])
+            val line = HorizonLine(la, p1[1] - la * p1[0], horizon.rmsPx, horizon.inliers, horizon.candidates, horizon.spanFrac)
+            return HorizonGeometry.trueUpFromHorizon(line, widthPx, heightPx, f, dipDeg = dipDeg)
+        }
+        // ufuk dikeyi <-> kirilmali (odak dahil) plaka cozumu: karsilikli iki tur
+        var pl = plate
+        var up = upFor(pl) ?: return ZenithOutcome(false, message = "Ufuk modu: ufuk geometrisi gecersiz")
+        repeat(2) {
+            pl = solver.refineWithRefraction(stars, widthPx, heightPx, pl, up, epochMillis)
+            up = upFor(pl) ?: return ZenithOutcome(false, message = "Ufuk modu: ufuk geometrisi gecersiz")
+        }
+        val f = (maxOf(widthPx, heightPx) / 2.0) / Math.tan(Math.toRadians(pl.longSideFovDeg) / 2.0)
+        if (sensorUp != null) {
+            val su = ZenithFix.unit(sensorUp)
+            val dev = Math.toDegrees(Math.acos((up[0] * su[0] + up[1] * su[1] + up[2] * su[2]).coerceIn(-1.0, 1.0)))
+            if (dev > 3.0) return ZenithOutcome(false, message = "Ufuk sensorle uyusmuyor (%.1f°): ufuk duz degil ya da yanlis cizgi".format(dev))
+        }
+        val alt = ZenithFix.boresightAltitudeDeg(up)
+        if (alt < -2.0) return ZenithOutcome(false, message = "Ufuk modu: kamera ufkun altina bakiyor")
+        val plateFinal = pl
+        val fix = ZenithFix.solvePosition(plateFinal.celFromCam, up, epochMillis)
+        // ufuk belirsizligi: cizgi gurultusu + cokus/kirilma degiskenligi (~%20 cokus) + taban
+        val lineDeg = Math.toDegrees(horizon.rmsPx / f) / Math.sqrt(maxOf(1, horizon.inliers).toDouble()) * 2.0
+        val hSigma = Math.sqrt(0.015 * 0.015 + lineDeg * lineDeg + (0.2 * dipDeg) * (0.2 * dipDeg))
+        val (e68, e95) = estimateErrorKm(fix.latitudeDeg, hSigma, timeSigmaSec, plate.rmsDeg)
+        return ZenithOutcome(true, fix.latitudeDeg, fix.longitudeDeg, e68, e95, "Ufuk + yildiz (ivmeolcersiz)", plateFinal, alt)
+    }
 
     /**
      * Kalibrasyon karesi: bilinen konum/saat + yildiz cozumu -> gercek zenit yonu (kamera ekseninde).

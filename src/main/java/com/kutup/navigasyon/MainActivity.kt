@@ -356,7 +356,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.horizonSwitch).apply {
             isChecked = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getBoolean("use_horizon", false)
             useHorizon = isChecked
-            setOnCheckedChangeListener { _, on -> useHorizon = on; getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putBoolean("use_horizon", on).apply() }
+            setOnCheckedChangeListener { _, on -> useHorizon = on; getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putBoolean("use_horizon", on).apply(); aimGuide.setTwilightMode(!dayMode && on) }
         }
         loadSunSightings()
         fixHistory = FixCombiner.deserialize(getSharedPreferences("kutup_prefs", MODE_PRIVATE).getString("fix_hist", null))
@@ -703,6 +703,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyDayNightUi() {
         aimGuide.setSunMode(dayMode)
+        aimGuide.setTwilightMode(!dayMode && useHorizon)
         if (dayMode) {
             dayNightButton.text = "MOD: GUNDUZ (Gunes) - degistirmek icin dokun"
             captureButton.text = "GUNES OLCUMU AL"
@@ -1063,6 +1064,7 @@ class MainActivity : AppCompatActivity() {
                 "3) Telefonu sabit tutun (tripod ya da bir yere dayayin).\n" +
                 "4) Uygulama 12 kare ceker: her karede telefonu ayni egimle yana ~90° cevirin. Erken bitirmek icin BITIR.\n" +
                 "5) Sonuc ekranin altinda gorunur. Telefon saati otomatik (ag) olmali.\n\n" +
+                "EN HASSAS (deniz/duz arazi): Gelismis ayarlarda UFUK KULLAN acin; gun batimindan 20-40 dk sonra ufuk + parlak yildizlar ayni karede olacak sekilde alcak tutup cekin (ivmeolcer kullanilmaz).\n\n" +
                 "GUNDUZ icin MOD tusuna dokunun: Gunese dogrultup (ortada olsun) en az 2 olcum alin, aralarinda 1-3 saat olsun.\n\nInce ayarlar 'Gelismis ayarlar' altindadir."
             )
             .setPositiveButton("Anladim") { _, _ -> prefs.edit().putBoolean("howto_seen", true).apply() }
@@ -1085,7 +1087,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setProcessingState(true)
-        val opts = if (dayMode) sunOptions else nightOptions
+        val opts = if (dayMode) sunOptions else if (useHorizon) null else nightOptions   // alacakaranlik: otomatik pozlama (gokyuzu doymasin, ufuk gorunsun)
         val cam = camera
         if (opts != null && cam != null) {
             try {
@@ -1310,6 +1312,24 @@ class MainActivity : AppCompatActivity() {
             val epochMs = if (useExactTime) meta.epochMs!! else
                 observationDateTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val timeSigma = if (useExactTime) 2.0 else 30.0
+            // ALACAKARANLIK / UFUK: karede duz ufuk varsa dikey ufuktan (ivmeolcersiz), yon yildizlardan
+            var twilightNote = ""
+            if (useHorizon && source == CaptureSource.CAMERA) {
+                val line0 = HorizonDetector.detect(SunDetector.toGray(bitmap), bitmap.width, bitmap.height, null)
+                if (line0 == null) twilightNote = " | Ufuk bulunamadi: sensor kullanildi"
+                else {
+                    val pp = meta.pp
+                    val line = if (pp == null) line0 else line0.copy(b = line0.b + line0.a * pp[0] - pp[1])
+                    val sensorUp = meta.up?.let { if (tiltCalibration.isCalibrated(meta.rot)) tiltCalibration.correct(meta.rot, it) else it }
+                    val o = locator.locateWithHorizon(stars, bitmap.width, bitmap.height, horizontalFov.toDouble(), line,
+                        HorizonGeometry.dipDeg(eyeHeightM()), epochMs, timeSigma, sensorUp)
+                    if (o.ok) {
+                        val hs = ((o.errorKm68 / 1.51) / 111.195).coerceAtLeast(0.01)
+                        return Pair(ZenithComputation(o, 0.0, hs, timeSigma, "UFUK + YILDIZ (ivmeolcersiz, alacakaranlik)", sensorUp ?: doubleArrayOf(0.0, 0.0, 1.0), epochMs), "ok")
+                    }
+                    twilightNote = " | Ufuk modu olmadi (${o.message}): sensor kullanildi"
+                }
+            }
             val fused = source == CaptureSource.CAMERA && meta.up != null && calibration.note.contains("füzyonu")
             val rot = meta.rot
             val calibrated = fused && tiltCalibration.isCalibrated(rot)
@@ -1325,7 +1345,7 @@ class MainActivity : AppCompatActivity() {
                 else -> 2.0
             }
             val tiltSigma = Math.hypot(spread, sysSigma)
-            val calNote = if (calibrated) "Sensor kalibreli (${tiltCalibration.frameCount(rot)} kare)" else "Sensor KALIBRE DEGIL (KALIBRE ET onerilir)"
+            val calNote = (if (calibrated) "Sensor kalibreli (${tiltCalibration.frameCount(rot)} kare)" else "Sensor KALIBRE DEGIL (KALIBRE ET onerilir)") + twilightNote
             val upUsed = if (calibrated) tiltCalibration.correct(rot, meta.up!!)
                 else ZenithFix.upFromTilt(calibration.pitchDeg.toDouble(), calibration.rollDeg.toDouble())
             val out = if (calibrated) {
@@ -1409,7 +1429,7 @@ class MainActivity : AppCompatActivity() {
     private fun startCaptureSequence() {
         if (dayMode) { burstActive = false; if (!sunBurstActive) startSunBurst(); return }
         if (burstActive) { requestFinishBurst(); return }
-        if (::burstSwitch.isInitialized && burstSwitch.isChecked && zenithLocator != null) {
+        if (::burstSwitch.isInitialized && burstSwitch.isChecked && zenithLocator != null && !useHorizon) {
             burstActive = true; burstWaiting = false; burstIndex = 0; burstFrames.clear()
             burstPending = 0; burstAllCaptured = false; burstFailures = 0
             burstLastNote = ""

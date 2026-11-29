@@ -81,7 +81,7 @@ object ZenithFix {
     private fun mulVec(a: Array<DoubleArray>, v: DoubleArray): DoubleArray =
         DoubleArray(3) { i -> a[i][0] * v[0] + a[i][1] * v[1] + a[i][2] * v[2] }
 
-    private fun unit(v: DoubleArray): DoubleArray {
+    fun unit(v: DoubleArray): DoubleArray {
         val n = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
         require(n > 0.0 && n.isFinite()) { "Gecersiz (sifir/NaN) vektor" }
         return doubleArrayOf(v[0] / n, v[1] / n, v[2] / n)

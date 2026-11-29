@@ -308,4 +308,96 @@ class StarPlateSolverTest {
         println("OPTIK MERKEZ (25,-18 px): duzeltmesiz medyan %.1f km, duzeltmeli medyan %.1f km".format(raw[raw.size / 2], fixed[fixed.size / 2]))
         assertTrue(fixed[fixed.size / 2] < raw[raw.size / 2] / 3)
     }
+
+    /** Gercekci gorunur yildizlar: yillik aberasyon + atmosfer kirilmasi uygulanmis, ufkun ustundekiler. */
+    private fun apparentStars(rng: Random, r: Array<DoubleArray>, zI: DoubleArray, epoch: Long, fovDeg: Double, w: Int, h: Int,
+                              detMag: Float, noisePx: Double, minAltDeg: Double): List<Star> {
+        val f = (max(w, h) / 2.0) / tan(Math.toRadians(fovDeg) / 2)
+        val jd = epoch / 86_400_000.0 + 2440587.5; val n = jd - 2451545.0
+        val g = Math.toRadians(357.528 + 0.9856003 * n)
+        val lam = Math.toRadians(280.460 + 0.9856474 * n + 1.915 * sin(g) + 0.020 * sin(2 * g))
+        val eps = Math.toRadians(23.4393); val bb = 29.78 / 299_792.458
+        val beta = doubleArrayOf(bb * sin(lam), -bb * cos(lam) * cos(eps), -bb * cos(lam) * sin(eps))
+        val out = ArrayList<Star>()
+        for (i in 0 until catalog.size) {
+            if (catalog.mag[i] > detMag) continue
+            var v = doubleArrayOf(catalog.vec[3 * i], catalog.vec[3 * i + 1], catalog.vec[3 * i + 2])
+            val d = v[0] * beta[0] + v[1] * beta[1] + v[2] * beta[2]
+            v = doubleArrayOf(v[0] + beta[0] - d * v[0], v[1] + beta[1] - d * v[1], v[2] + beta[2] - d * v[2]).let { q -> val l = sqrt(q.sumOf { it * it }); DoubleArray(3) { q[it] / l } }
+            val sa = v[0] * zI[0] + v[1] * zI[1] + v[2] * zI[2]
+            val alt = Math.toDegrees(asin(sa.coerceIn(-1.0, 1.0)))
+            if (alt < minAltDeg) continue
+            val rho = Math.toRadians(1.02 / tan(Math.toRadians(alt + 10.3 / (alt + 5.11))) / 60.0 * SunEphemeris.weatherScale())
+            val t = DoubleArray(3) { zI[it] - sa * v[it] }; val tn = sqrt(t.sumOf { it * it })
+            val va = DoubleArray(3) { v[it] * cos(rho) + sin(rho) * t[it] / tn }
+            val cam = DoubleArray(3) { k -> r[0][k] * va[0] + r[1][k] * va[1] + r[2][k] * va[2] }
+            if (cam[2] <= 0.05) continue
+            val x = (w - 1) / 2.0 + f * cam[0] / cam[2] + rng.nextGaussian() * noisePx
+            val y = (h - 1) / 2.0 + f * cam[1] / cam[2] + rng.nextGaussian() * noisePx
+            if (x < 0 || y < 0 || x >= w || y >= h) continue
+            out.add(Star(x.toFloat(), y.toFloat(), (10.0.pow(-0.4 * catalog.mag[i])).toFloat()))
+        }
+        return out
+    }
+
+    /** Alacakaranlik: parlak yildizlar (<= kadir 3) + ufuk ayni karede; ivmeolcer yok. Sensor (el 0.15 derece) ile kiyas. */
+    @Test fun twilightHorizonStarFix() {
+        val rng = Random(2024)
+        val locator = ZenithLocator(solver)
+        fun cross(a: DoubleArray, b: DoubleArray) = doubleArrayOf(a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+        fun unit(a: DoubleArray): DoubleArray { val n = sqrt(a.sumOf { it * it }); return DoubleArray(3) { a[it] / n } }
+        val sites = listOf(41.0 to 29.0, 51.5 to -0.1, -33.9 to 18.4, 1.35 to 103.8, 64.1 to -21.9, 35.7 to 139.7, 40.7 to -74.0, -33.9 to 151.2)
+        val hz = ArrayList<Double>(); val sens = ArrayList<Double>(); var tried = 0; var solved = 0
+        val w = 4000; val h = 3000
+        for ((lat, lon) in sites) for (trial in 0 until 6) {
+            val day0 = 1_795_000_000_000L + (rng.nextDouble() * 365 * 86400e3).toLong()
+            val epoch = day0 - day0 % 86_400_000L + ((19.0 + rng.nextDouble() - lon / 15.0) * 3_600_000.0).toLong()
+            val pitch = 10.0 + rng.nextDouble() * 8; val roll = (rng.nextDouble() - 0.5) * 6
+            val az = rng.nextDouble() * 2 * PI
+            val jd = ZenithFix.julianDateUt1(epoch)
+            val lst = Math.toRadians(lon) + ZenithFix.greenwichApparentSiderealTime(jd)
+            val la = Math.toRadians(lat)
+            val east = doubleArrayOf(-sin(lst), cos(lst), 0.0)
+            val north = doubleArrayOf(-sin(la) * cos(lst), -sin(la) * sin(lst), cos(la))
+            val upW = doubleArrayOf(cos(la) * cos(lst), cos(la) * sin(lst), sin(la))
+            val p = Math.toRadians(pitch); val rr = Math.toRadians(roll)
+            val b = DoubleArray(3) { cos(p) * (sin(az) * east[it] + cos(az) * north[it]) + sin(p) * upW[it] }
+            val ww = unit(DoubleArray(3) { (upW[it] - sin(p) * b[it]) / cos(p) })
+            val q = cross(b, ww)
+            val x = DoubleArray(3) { -sin(rr) * ww[it] + cos(rr) * q[it] }
+            val y = DoubleArray(3) { -cos(rr) * ww[it] - sin(rr) * q[it] }
+            val pn = ZenithFix.precessionNutationMatrix(ZenithFix.julianDateTt(epoch))
+            fun toIcrs(v: DoubleArray) = DoubleArray(3) { i -> pn[0][i] * v[0] + pn[1][i] * v[1] + pn[2][i] * v[2] }
+            val xi = toIcrs(x); val yi = toIcrs(y); val zi = toIcrs(b); val zI = toIcrs(upW)
+            val r = Array(3) { i -> doubleArrayOf(xi[i], yi[i], zi[i]) }
+            val fov = 66.0
+            val stars = apparentStars(rng, r, zI, epoch, fov, w, h, 3.0f, 0.5, 3.0) +
+                List(4) { Star((rng.nextDouble() * w).toFloat(), (rng.nextDouble() * h * 0.5).toFloat(), 0.01f) }
+            // gercek ufuk (cokus 2 m) piksel dogrusu: up.ray = -sin(dip)
+            val upCam = doubleArrayOf(upW.indices.sumOf { upW[it] * x[it] }, upW.indices.sumOf { upW[it] * y[it] }, upW.indices.sumOf { upW[it] * b[it] })
+            val dip = HorizonGeometry.dipDeg(2.0); val sd = sin(Math.toRadians(dip))
+            val f = (w / 2.0) / tan(Math.toRadians(fov / 2))
+            fun yAt(px: Double): Double {
+                var lo = 0.0; var hi = h - 1.0
+                fun g(py: Double): Double { val v = unit(doubleArrayOf((px - (w - 1) / 2.0) / f, (py - (h - 1) / 2.0) / f, 1.0)); return v[0] * upCam[0] + v[1] * upCam[1] + v[2] * upCam[2] + sd }
+                repeat(60) { val m = (lo + hi) / 2; if (g(lo) * g(m) <= 0) hi = m else lo = m }
+                return (lo + hi) / 2 + rng.nextGaussian() * 0.3
+            }
+            val x1 = w * 0.1; val x2 = w * 0.9; val y1 = yAt(x1); val y2 = yAt(x2)
+            val a = (y2 - y1) / (x2 - x1)
+            val line = HorizonLine(a, y1 - a * x1, 0.5, 60, 70, 0.8)
+            tried++
+            val o = locator.locateWithHorizon(stars, w, h, fov * 1.03, line, dip, epoch, 1.0, maxSolveMillis = 5000)
+            if (o.ok) { solved++; hz.add(ZenithFix.greatCircleKm(lat, lon, o.latitudeDeg, o.longitudeDeg)) }
+            if (o.ok && System.getenv("TWDBG") != null) println("  dbg km=%.2f matched=%d used=%d rms=%.4f k1=%.4f fov=%.3f (gercek %.1f) stars=%d pitch=%.1f".format(ZenithFix.greatCircleKm(lat, lon, o.latitudeDeg, o.longitudeDeg), o.plate!!.matchedStars, o.plate!!.usedStars, o.plate!!.rmsDeg, o.plate!!.k1, o.plate!!.longSideFovDeg, fov, stars.size, pitch))
+            val ang = rng.nextDouble() * 2 * PI; val mag = abs(rng.nextGaussian()) * 0.15
+            val so = locator.locate(stars, w, h, fov * 1.03, pitch + mag * cos(ang), roll + mag * sin(ang), epoch, 0.15, 1.0, maxSolveMillis = 5000)
+            if (so.ok) sens.add(ZenithFix.greatCircleKm(lat, lon, so.latitudeDeg, so.longitudeDeg))
+        }
+        hz.sort(); sens.sort()
+        println("ALACAKARANLIK (kadir<=3, pitch 10-18): ufuk+yildiz %d/%d cozuldu, medyan %.2f km, p90 %.2f km | ayni karede el sensoru (0.15) medyan %.1f km".format(
+            solved, tried, hz[hz.size / 2], hz[(hz.size * 0.9).toInt()], sens[sens.size / 2]))
+        assertTrue(solved >= tried / 2)
+        assertTrue(hz[hz.size / 2] < 3.0)
+    }
 }

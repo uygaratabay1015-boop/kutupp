@@ -300,3 +300,10 @@ sensorle >3 derece uyusmazlik varsa otomatik atlanir ve sensore donulur. Simulas
 - Zaman olcekleri: yildiz zamani UT1 (DUT1 = +0.07 s), yorunge/presesyon TT (UTC + 69.184 s).
 - Kirilma: Bennett + Meeus duzeltmesi (gorunen yukseklik), barometre basinci ve istege bagli hava sicakligi.
 - Ufuk: tam koni modeli (cokus azimut boyunca dogru); 30 m goz yuksekliginde duzlem yaklasimina gore hata 0.016 -> 0.005 derece.
+
+## Alacakaranlik modu (gemicilerin en hassas olcumu)
+UFUK KULLAN acikken gece modunda: gun batimindan ~20-40 dk sonra ufuk ve parlak yildizlar ayni karede (telefon 6-~23 derece
+egimde). Yildizlar kamera yonunu, ufuk gercek dikeyi verir; ivmeolcer kullanilmaz, ikisi ayni pozlamada oldugu icin titreme
+etkisizdir. Ufka yakin yildizlarin kirilmasi plaka cozumunde odak uzakligiyla birlikte modellenir (refineWithRefraction).
+Simulasyon (kadir <=3, aberasyon+kirilma uygulanmis, elde): 40/48 cozuldu, medyan 1.3 km, p90 2.4 km; ayni karede el sensoru
+ile 11 km. Gercek alacakaranlik goruntusunde (yildiz sayisi, ufuk kontrasti) dogrulanmadi.

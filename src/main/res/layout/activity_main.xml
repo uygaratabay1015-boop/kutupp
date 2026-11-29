@@ -107,7 +107,7 @@
                 android:id="@+id/horizonSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="UFUK KULLAN (deniz/duz arazi: ivmeolcer gerekmez; ufuk karede gorunmeli)"
+                android:text="UFUK KULLAN (deniz/duz arazi; gunduz Gunes + gun batimindan sonra ALACAKARANLIK yildizlari; ivmeolcer gerekmez, ufuk karede gorunmeli)"
                 android:textColor="@color/light_gray"
                 android:textSize="11sp"
                 android:fontFamily="monospace" />
