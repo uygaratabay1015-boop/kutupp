@@ -3,11 +3,19 @@ package com.kutup.navigasyon
 import kotlin.math.*
 
 /** Bir Gunes olcumu: zaman ve DUZELTILMIS (kirilma+paralaks) geometrik zenit uzakligi. */
-data class SunSighting(val epochMs: Long, val zenithDeg: Double, val sigmaDeg: Double, val azimuthHintDeg: Double? = null)
+data class SunSighting(
+    val epochMs: Long, val zenithDeg: Double, val sigmaDeg: Double, val azimuthHintDeg: Double? = null,
+    /** Sabit egim sapmasini birlikte kestirmek icin: kamera cercevesinde (kalibrasyon sonrasi) olculen yukari vektoru ve Gunes yonu. */
+    val upCam: DoubleArray? = null, val vCam: DoubleArray? = null,
+    /** Sistematik sapma haric rastgele belirsizlik (derece). */
+    val noiseSigmaDeg: Double? = null
+)
 
 data class SunFix(
     val latDeg: Double, val lonDeg: Double, val errorKm68: Double, val rmsResidualDeg: Double,
-    val ambiguous: Boolean, val altLatDeg: Double?, val altLonDeg: Double?, val count: Int
+    val ambiguous: Boolean, val altLatDeg: Double?, val altLonDeg: Double?, val count: Int,
+    /** Birlikte kestirilen sabit egim sapmasinin buyuklugu (derece); null: kestirilmedi. */
+    val biasDeg: Double? = null
 )
 
 /** Gunes yuksekliklerinden konum (konum dairelerinin kesisimi, agirlikli en kucuk kareler). Pusula istege bagli ipucu. */
@@ -50,6 +58,81 @@ object SunSolver {
         val err = sqrt(((cov[0] + cov[3] * cos(chosen.lat * D2R).pow(2)) * infl)) * 111.195
         val rms = sqrt(sightings.indices.sumOf { i -> (SunEphemeris.zenithDistanceDeg(chosen.lat, chosen.lon, ps[i]) - sightings[i].zenithDeg).pow(2) } / n)
         return SunFix(chosen.lat, chosen.lon, err, rms, ambiguous, other?.lat.takeIf { ambiguous || other != null }, other?.lon.takeIf { ambiguous || other != null }, n)
+    }
+
+    private fun unit3(v: DoubleArray): DoubleArray { val n = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return doubleArrayOf(v[0] / n, v[1] / n, v[2] / n) }
+
+    private fun zTrueFromBias(s: SunSighting, d: DoubleArray): Double {
+        val u = unit3(doubleArrayOf(s.upCam!![0] - d[0], s.upCam[1] - d[1], s.upCam[2] - d[2]))
+        val v = s.vCam!!
+        val z = Math.toDegrees(acos((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]).coerceIn(-1.0, 1.0)))
+        return SunEphemeris.trueZenithDistanceDeg(z)
+    }
+
+    private fun solveLinear(a: Array<DoubleArray>, b: DoubleArray): DoubleArray? {
+        val n = b.size
+        val m = Array(n) { i -> DoubleArray(n + 1) { j -> if (j < n) a[i][j] else b[i] } }
+        for (c in 0 until n) {
+            var piv = c
+            for (r in c + 1 until n) if (abs(m[r][c]) > abs(m[piv][c])) piv = r
+            if (abs(m[piv][c]) < 1e-14) return null
+            val t = m[c]; m[c] = m[piv]; m[piv] = t
+            for (r in 0 until n) if (r != c) { val f = m[r][c] / m[c][c]; for (k in c..n) m[r][k] -= f * m[c][k] }
+        }
+        return DoubleArray(n) { m[it][n] / m[it][it] }
+    }
+
+    /**
+     * Konumla birlikte kamera cercevesindeki sabit egim sapmasini (3 bilesen, zayif on bilgiyle) kestirir.
+     * Gunes farkli yonlerdeyken (sabah-aksam) sapma, zenit uzakliklarinda cos(azimut) deseni birakir; cozum onu ayirir.
+     */
+    fun solveWithBias(sightings: List<SunSighting>, priorDeg: Double = 0.3): SunFix? {
+        if (sightings.size < 4 || sightings.any { it.upCam == null || it.vCam == null }) return null
+        val base = solve(sightings) ?: return null
+        val ps = sightings.map { SunEphemeris.position(it.epochMs) }
+        val n = sightings.size
+        val prior = Math.toRadians(priorDeg)
+        var p = doubleArrayOf(base.latDeg, base.lonDeg, 0.0, 0.0, 0.0)
+        fun resid(q: DoubleArray): DoubleArray {
+            val d = doubleArrayOf(q[2], q[3], q[4])
+            val r = DoubleArray(n + 3)
+            for (i in 0 until n) {
+                val sg = sightings[i].noiseSigmaDeg ?: sightings[i].sigmaDeg
+                r[i] = (SunEphemeris.zenithDistanceDeg(q[0], q[1], ps[i]) - zTrueFromBias(sightings[i], d)) / sg
+            }
+            for (k in 0 until 3) r[n + k] = d[k] / prior
+            return r
+        }
+        fun cost(r: DoubleArray) = r.sumOf { it * it }
+        var r0 = resid(p); var c = cost(r0); var lam = 1e-3
+        var jtjFinal: Array<DoubleArray>? = null
+        repeat(60) {
+            val jac = Array(n + 3) { DoubleArray(5) }
+            for (k in 0 until 5) {
+                val h = if (k < 2) 1e-4 else 1e-6
+                val q = p.copyOf(); q[k] += h
+                val rq = resid(q)
+                for (i in 0 until n + 3) jac[i][k] = (rq[i] - r0[i]) / h
+            }
+            val jtj = Array(5) { a -> DoubleArray(5) { b -> (0 until n + 3).sumOf { jac[it][a] * jac[it][b] } } }
+            jtjFinal = jtj
+            val g = DoubleArray(5) { a -> (0 until n + 3).sumOf { jac[it][a] * r0[it] } }
+            val aug = Array(5) { a -> DoubleArray(5) { b -> jtj[a][b] + if (a == b) lam * jtj[a][a] else 0.0 } }
+            val step = solveLinear(aug, DoubleArray(5) { -g[it] }) ?: return@repeat
+            val q = DoubleArray(5) { p[it] + step[it] }
+            q[0] = q[0].coerceIn(-89.9, 89.9)
+            val rq = resid(q); val cq = cost(rq)
+            if (cq < c) { p = q; r0 = rq; c = cq; lam = max(lam / 3, 1e-9) } else lam *= 4
+        }
+        val jtj = jtjFinal ?: return null
+        // kovaryans: lat/lon blogu (Schur tamamlayicisi icin tam ters)
+        val cols = Array(5) { k -> solveLinear(jtj, DoubleArray(5) { if (it == k) 1.0 else 0.0 }) ?: return null }
+        val varLat = cols[0][0]; val varLon = cols[1][1]
+        val infl = if (n > 3) max(1.0, c / (n + 3 - 5)) else 1.0
+        val err = sqrt((varLat + varLon * cos(p[0] * D2R).pow(2)) * infl) * 111.195
+        val lon = ((p[1] + 540.0) % 360.0) - 180.0
+        val bias = Math.toDegrees(sqrt(p[2] * p[2] + p[3] * p[3] + p[4] * p[4]))
+        return SunFix(p[0], lon, err, sqrt(r0.take(n).sumOf { it * it } / n), base.ambiguous, base.altLatDeg, base.altLonDeg, n, bias)
     }
 
     private fun refine(lat0: Double, lon0: Double, ps: List<SunPosition>, s: List<SunSighting>): Cand {

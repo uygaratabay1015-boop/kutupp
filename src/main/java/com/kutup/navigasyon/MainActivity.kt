@@ -635,8 +635,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Yildiz cozumunden bulunan GERCEK uzun kenar gorus acisi (metadatadan daha dogru): Gunes yonu icin saklanir. */
+    private fun rememberMeasuredFov(longSideFovDeg: Double, matches: Int) {
+        if (matches < 12 || longSideFovDeg !in 25.0..120.0) return
+        if (Math.abs(longSideFovDeg - horizontalFov) > 0.15 * horizontalFov) return
+        val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
+        val old = prefs.getFloat("meas_fov_long", 0f)
+        val nv = if (old > 0f) (0.8f * old + 0.2f * longSideFovDeg.toFloat()) else longSideFovDeg.toFloat()
+        prefs.edit().putFloat("meas_fov_long", nv).apply()
+    }
+
+    private fun fovForSun(): Double {
+        val m = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getFloat("meas_fov_long", 0f)
+        return if (m > 0f && Math.abs(m - horizontalFov) <= 0.15 * horizontalFov) m.toDouble() else horizontalFov.toDouble()
+    }
+
     private fun saveSunSightings() {
-        val s = sunSightings.joinToString("\n") { "${it.epochMs},${it.zenithDeg},${it.sigmaDeg},${it.azimuthHintDeg ?: Double.NaN}" }
+        val s = sunSightings.joinToString("\n") {
+            val u = it.upCam; val v = it.vCam
+            "${it.epochMs},${it.zenithDeg},${it.sigmaDeg},${it.azimuthHintDeg ?: Double.NaN}" +
+                if (u != null && v != null) ",${u[0]},${u[1]},${u[2]},${v[0]},${v[1]},${v[2]},${it.noiseSigmaDeg ?: it.sigmaDeg}" else ""
+        }
         getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putString("sun_sightings", s).apply()
     }
 
@@ -650,7 +669,10 @@ class MainActivity : AppCompatActivity() {
             try {
                 val t = p[0].toLong()
                 if (now - t > 24L * 3600_000L) continue
-                sunSightings.add(SunSighting(t, p[1].toDouble(), p[2].toDouble(), p[3].toDouble().takeIf { !it.isNaN() }))
+                val az = p[3].toDouble().takeIf { !it.isNaN() }
+                if (p.size >= 11) sunSightings.add(SunSighting(t, p[1].toDouble(), p[2].toDouble(), az,
+                    doubleArrayOf(p[4].toDouble(), p[5].toDouble(), p[6].toDouble()), doubleArrayOf(p[7].toDouble(), p[8].toDouble(), p[9].toDouble()), p[10].toDouble()))
+                else sunSightings.add(SunSighting(t, p[1].toDouble(), p[2].toDouble(), az))
             } catch (e: Exception) { /* bozuk satiri atla */ }
         }
     }
@@ -658,7 +680,7 @@ class MainActivity : AppCompatActivity() {
     private fun sunResultText(note: String): String {
         val n = sunSightings.size
         if (n < 2) return "Gunes olcumu $n/2 kaydedildi. $note\nIkinci olcumu en az ~20 dk, tercihen 1-3 saat sonra alin (Gunesin yonu degismeli)."
-        val fix = SunSolver.solve(sunSightings) ?: return "Konum hesaplanamadi"
+        val fix = (if (n >= 4) SunSolver.solveWithBias(sunSightings, 0.3) else null) ?: SunSolver.solve(sunSightings) ?: return "Konum hesaplanamadi"
         val span = (sunSightings.maxOf { it.epochMs } - sunSightings.minOf { it.epochMs }) / 60000L
         val sb = StringBuilder()
         sb.append(String.format(Locale.US, "KONUMUNUZ (GUNES, %d olcum)\n%.4f°%s  %.4f°%s\nTahmini hata: ~%.0f km",
@@ -666,6 +688,7 @@ class MainActivity : AppCompatActivity() {
         if (fix.ambiguous && fix.altLatDeg != null && fix.altLonDeg != null) {
             sb.append(String.format(Locale.US, "\nDIKKAT: iki olasi konum var. Digeri: %.2f°, %.2f°. Hangisi dogruysa onu secin ya da 3. bir olcum alin.", fix.altLatDeg, fix.altLonDeg))
         }
+        fix.biasDeg?.let { sb.append(String.format(Locale.US, "\nEgim sapmasi kestirildi ve giderildi: %.2f°", it)) }
         if (span < 20) sb.append("\nOlcumler arasi sure kisa (${span} dk): hata buyuk olabilir, daha sonra bir olcum daha alin.")
         else if (fix.errorKm68 > 100) sb.append("\nGeometri zayif: farkli saatte bir olcum daha alin.")
         if (note.isNotEmpty()) sb.append("\n").append(note)
@@ -680,7 +703,7 @@ class MainActivity : AppCompatActivity() {
         resetCameraSession()
         if (!det.ok) { resultTextView.text = "Gunes olcumu basarisiz: ${det.reason}"; return }
         if (up == null) { resultTextView.text = "Egim sensoru yetersiz; telefonu sabit tutup tekrar deneyin"; return }
-        val fPx = (maxOf(w, h) / 2.0) / Math.tan(Math.toRadians(horizontalFov / 2.0))
+        val fPx = (maxOf(w, h) / 2.0) / Math.tan(Math.toRadians(fovForSun() / 2.0))
         val dx = det.x - (w - 1) / 2.0
         val dy = det.y - (h - 1) / 2.0
         val vx = dx / fPx; val vy = dy / fPx
@@ -706,7 +729,9 @@ class MainActivity : AppCompatActivity() {
         } else 0.3
         val spread = (spreadDeg ?: 0.3f).toDouble()
         val sigma = Math.sqrt(sysSigma * sysSigma + spread * spread + (0.03 * offDeg) * (0.03 * offDeg) + 0.03 * 0.03)
-        sunSightings.add(SunSighting(epochMs, zTrue, sigma, compassAz.toDouble()))
+        val noiseSigma = Math.sqrt(spread * spread + (0.03 * offDeg) * (0.03 * offDeg) + 0.03 * 0.03)
+        sunSightings.add(SunSighting(epochMs, zTrue, sigma, compassAz.toDouble(),
+            doubleArrayOf(upUsed[0], upUsed[1], upUsed[2]), doubleArrayOf(vx / nrm, vy / nrm, 1.0 / nrm), noiseSigma))
         saveSunSightings()
         val note = (if (calibrated) "Sensor kalibreli." else "Sensor KALIBRE DEGIL (KALIBRE ET ile hata kucult).") +
             (if (offDeg > 3.0) " Gunes ortada degildi (%.1f°): bir sonrakinde %s cevirip ortalayin.".format(offDeg, dirHint) else "")
@@ -1086,6 +1111,7 @@ class MainActivity : AppCompatActivity() {
         if (comp == null) return Pair(false, reason)
         val out = comp.out
         val plate = out.plate!!
+        rememberMeasuredFov(plate.longSideFovDeg, plate.matchedStars)
         runOnUiThread {
             resultTextView.text = String.format(
                 Locale.US,
@@ -1186,6 +1212,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun addBurstResult(comp: ZenithComputation) {
         val plate = comp.out.plate!!
+        rememberMeasuredFov(plate.longSideFovDeg, plate.matchedStars)
         burstFrames.add(SwingFrame(plate.celFromCam, comp.upUsedCam, comp.epochMs, Math.max(comp.spreadDeg, 0.03)))
         burstSystematicSigma = comp.systematicSigmaDeg
         burstTimeSigma = comp.timeSigmaSec

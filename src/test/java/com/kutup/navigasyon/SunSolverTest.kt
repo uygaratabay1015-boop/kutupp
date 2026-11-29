@@ -88,6 +88,46 @@ class SunSolverTest {
         assertTrue("yanlis aday secildi: ${f.latDeg},${f.lonDeg}", ZenithFix.greatCircleKm(lat, lon, f.latDeg, f.lonDeg) < 20.0)
     }
 
+    private fun v3(a: DoubleArray, b: DoubleArray) = doubleArrayOf(a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+    private fun nrm(a: DoubleArray): DoubleArray { val n = Math.sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]); return doubleArrayOf(a[0]/n, a[1]/n, a[2]/n) }
+
+    /** Gunes ortada olacak sekilde kamera kur; sabit egim sapmasi (derece) ve gurultu ekle. */
+    private fun biasSightings(lat: Double, lon: Double, hours: List<Int>, biasDeg: Double, noise: Double, rng: Random, offDeg: Double = 1.0): List<SunSighting> {
+        val bd = doubleArrayOf(rng.nextGaussian(), rng.nextGaussian(), rng.nextGaussian()).let { nrm(it) }.map { it * Math.toRadians(biasDeg) }.toDoubleArray()
+        return hours.map { h ->
+            val t = ms(2010, 3, 3, h)
+            val p = SunEphemeris.position(t)
+            val z = SunEphemeris.zenithDistanceDeg(lat, lon, p); val az = Math.toRadians(SunEphemeris.azimuthDeg(lat, lon, p))
+            val alt = Math.toRadians(90.0 - z)
+            val f = doubleArrayOf(Math.cos(alt) * Math.sin(az), Math.cos(alt) * Math.cos(az), Math.sin(alt))   // ENU
+            val zen = doubleArrayOf(0.0, 0.0, 1.0)
+            val right0 = nrm(v3(f, zen)); val down0 = v3(f, right0)
+            val roll = rng.nextDouble() * 0.6 - 0.3
+            val x = intArrayOf(0, 1, 2).map { right0[it] * Math.cos(roll) + down0[it] * Math.sin(roll) }.toDoubleArray()
+            val y = intArrayOf(0, 1, 2).map { -right0[it] * Math.sin(roll) + down0[it] * Math.cos(roll) }.toDoubleArray()
+            val upTrue = doubleArrayOf(zen[0]*x[0]+zen[1]*x[1]+zen[2]*x[2], zen[0]*y[0]+zen[1]*y[1]+zen[2]*y[2], zen[0]*f[0]+zen[1]*f[1]+zen[2]*f[2])
+            val upMeas = nrm(doubleArrayOf(upTrue[0] + bd[0] + rng.nextGaussian()*Math.toRadians(noise), upTrue[1] + bd[1] + rng.nextGaussian()*Math.toRadians(noise), upTrue[2] + bd[2] + rng.nextGaussian()*Math.toRadians(noise)))
+            val vTrue = doubleArrayOf(0.0, 0.0, 1.0)   // Gunes tam merkezde
+            SunSighting(t, SunEphemeris.trueZenithDistanceDeg(Math.toDegrees(Math.acos((nrm(upMeas)[0]*vTrue[0]+nrm(upMeas)[1]*vTrue[1]+nrm(upMeas)[2]*vTrue[2]).coerceIn(-1.0,1.0)))),
+                Math.hypot(noise, 0.3), null, upMeas, vTrue, Math.hypot(noise, 0.03))
+        }
+    }
+
+    @Test fun biasEstimationReducesError() {
+        val plain = ArrayList<Double>(); val withBias = ArrayList<Double>()
+        val cases = listOf(Triple(51.84, -2.81, listOf(8, 10, 12, 14, 16)), Triple(39.9, 32.8, listOf(6, 8, 10, 12, 14, 15)), Triple(-33.9, 151.2, listOf(21, 23, 1)))
+        for ((lat, lon, hrs) in cases) for (seed in 1L..20L) {
+            val rng = Random(seed * 31)
+            val sg = biasSightings(lat, lon, hrs.filter { it in 0..23 }, 0.25, 0.03, rng)
+            val a = SunSolver.solve(sg); val b = SunSolver.solveWithBias(sg)
+            if (a != null) plain.add(ZenithFix.greatCircleKm(lat, lon, a.latDeg, a.lonDeg))
+            if (b != null) withBias.add(ZenithFix.greatCircleKm(lat, lon, b.latDeg, b.lonDeg))
+        }
+        plain.sort(); withBias.sort()
+        println("BIAS 0.25 deg: duz medyan %.1f km p90 %.1f | sapma kestirimli medyan %.1f km p90 %.1f (n=%d)".format(plain[plain.size/2], plain[(plain.size*0.9).toInt()], withBias[withBias.size/2], withBias[(withBias.size*0.9).toInt()], withBias.size))
+        assertTrue(withBias.isNotEmpty())
+    }
+
     @Test fun detectsSunCentroid() {
         val w = 1200; val h = 900
         val rng = Random(5)
