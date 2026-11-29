@@ -320,3 +320,10 @@ ile 11 km. Gercek alacakaranlik goruntusunde (yildiz sayisi, ufuk kontrasti) dog
   (merkez: Gunes'in tam altindaki nokta, yaricap: zenit uzakligi). Iki parmakla yakinlastirma/kaydirma.
 - Gezegenler (Merkur, Venus, Mars, Jupiter, Saturn): Astronomy Engine (MIT, Don Cross) ile cekim anindaki konumlari plaka
   cozumunde eslestirmeye eklenir. Simulasyon: kadir <=2.3 seyrek alacakaranlik karelerinde cozum 13/23 -> 19/23.
+
+## Cozucu guvenilirligi (yanlis cozum korumasi)
+- Kabul kurali sikilasti: parlak gozlemlerin en az %25'i eslesmeli (eskiden sadece >= 8). Gorus acisi yanlis tahmin
+  edildiginde cozucu 8/40 eslesmeli YANLIS bir gokyuzu bolgesi kabul edebiliyordu (12.000 km hata).
+- Galeri fotograflari icin genis gorus acisi taramasi (20-120 derece), daha siki kabulle (%40 eslesme, rms < 0.04 derece).
+- Normal gece yolunda da kirilma + odak birlikte uydurulur (alt yildizlarin fazla kirilmasi gorus alanini ~%0.04 basiyordu).
+- Ornek uctan uca test (sentetik Urgup fotografi, uygulamanin dedektoru): dogru egimle 0.5 km.

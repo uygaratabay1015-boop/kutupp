@@ -43,10 +43,10 @@ class ZenithLocator(private val solver: StarPlateSolver) {
     fun locate(
         stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDeg: Double,
         pitchDeg: Double, rollDeg: Double, epochMillis: Long,
-        tiltSigmaDeg: Double, timeSigmaSec: Double, maxSolveMillis: Long = 10_000L
+        tiltSigmaDeg: Double, timeSigmaSec: Double, maxSolveMillis: Long = 10_000L, wideFovSearch: Boolean = false
     ): ZenithOutcome = locate(
         stars, widthPx, heightPx, longSideFovDeg, ZenithFix.upFromTilt(pitchDeg, rollDeg),
-        epochMillis, tiltSigmaDeg, timeSigmaSec, maxSolveMillis
+        epochMillis, tiltSigmaDeg, timeSigmaSec, maxSolveMillis, wideFovSearch = wideFovSearch
     )
 
     /** Dogrudan zenit yonu (kamera ekseninde, kalibrasyon uygulanmis olabilir). */
@@ -54,22 +54,49 @@ class ZenithLocator(private val solver: StarPlateSolver) {
         stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDeg: Double,
         upCam: DoubleArray, epochMillis: Long,
         tiltSigmaDeg: Double, timeSigmaSec: Double, maxSolveMillis: Long = 10_000L,
-        correctRefraction: Boolean = true
+        correctRefraction: Boolean = true,
+        /** Galeri fotografi: gorus acisi bilinmiyor, genis tarama (yavas, siki kabul). */
+        wideFovSearch: Boolean = false
     ): ZenithOutcome {
         if (stars.size < 8) return ZenithOutcome(false, message = "Yeterli yildiz yok (${stars.size}); en az ~8 gerekir")
         usePlanets(epochMillis)
-        val plate = solvePlate(stars, widthPx, heightPx, longSideFovDeg, maxSolveMillis)
+        val plate = solvePlate(stars, widthPx, heightPx, longSideFovDeg, maxSolveMillis, wideFovSearch = wideFovSearch)
             ?: return ZenithOutcome(false, message = "Yildizlar katalogla eslestirilemedi (bulut/isik kirliligi/yanlis gorus acisi?)")
         val alt = ZenithFix.boresightAltitudeDeg(upCam)
         if (alt < 5.0) return ZenithOutcome(false, message = "Egim verisi tutarsiz (kamera yuksekligi ${"%.0f".format(alt)}°)", plate = plate)
-        val plateFinal = if (correctRefraction) solver.correctForRefraction(stars, widthPx, heightPx, plate, upCam, epochMillis) else plate
+        // kirilma + aberasyon: donme VE odak birlikte (alt yildizlarin fazla kirilmasi gorus alanini dikeyde basar)
+        val plateFinal = if (correctRefraction) solver.refineWithRefraction(stars, widthPx, heightPx, plate, upCam, epochMillis) else plate
         val fix = ZenithFix.solvePosition(plateFinal.celFromCam, upCam, epochMillis)
         val (e68, e95) = estimateErrorKm(fix.latitudeDeg, tiltSigmaDeg, timeSigmaSec, plate.rmsDeg)
         return ZenithOutcome(true, fix.latitudeDeg, fix.longitudeDeg, e68, e95, "Zenit yontemi", plateFinal, alt)
     }
 
-    fun solvePlate(stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDeg: Double, maxSolveMillis: Long = 10_000L, minMatches: Int = 8): PlateSolution? =
-        solver.solve(stars, widthPx, heightPx, longSideFovDeg, maxMillis = maxSolveMillis, minMatches = minMatches)
+    /**
+     * Once verilen gorus acisi tahmini; olmazsa (galeri fotografi, baska kamera, yanlis metadata) 20-120 derece arasini
+     * tahmine yakindan uzaga dogru tarar (cozucu tahminin ~%5 cevresinde calisir).
+     */
+    fun solvePlate(stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDeg: Double, maxSolveMillis: Long = 10_000L, minMatches: Int = 8,
+                   wideFovSearch: Boolean = false): PlateSolution? {
+        solver.solve(stars, widthPx, heightPx, longSideFovDeg, maxMillis = maxSolveMillis, minMatches = minMatches)?.let { return it }
+        if (!wideFovSearch) return null
+        val deadline = System.currentTimeMillis() + maxOf(maxSolveMillis * 3, 20_000L)
+        val guesses = ArrayList<Double>()
+        var k = 1
+        while (true) {
+            val up = longSideFovDeg * Math.pow(1.08, k.toDouble()); val dn = longSideFovDeg / Math.pow(1.08, k.toDouble())
+            if (up > 120.0 && dn < 20.0) break
+            if (up <= 120.0) guesses.add(up); if (dn >= 20.0) guesses.add(dn)
+            k++
+        }
+        for (g in guesses) {
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0) break
+            // gorus acisi bilinmiyor: daha siki kabul (cok daha fazla eslesme, dusuk artik)
+            solver.solve(stars, widthPx, heightPx, g, maxMillis = minOf(left, 3_000L), minMatches = maxOf(minMatches, 10),
+                minMatchFrac = 0.4, maxRmsDeg = 0.04)?.let { return it }
+        }
+        return null
+    }
 
     /**
      * ALACAKARANLIK / UFUK modu: ayni karede yildizlar (kamera yonu) + deniz/duz ufuk (gercek dikey).
@@ -137,7 +164,7 @@ class ZenithLocator(private val solver: StarPlateSolver) {
         val plate0 = solvePlate(stars, widthPx, heightPx, longSideFovDeg, maxSolveMillis) ?: return null
         val z = ZenithFix.zenithIcrs(knownLatDeg, knownLonDeg, epochMillis)
         fun camUp(r: Array<DoubleArray>) = DoubleArray(3) { k -> r[0][k] * z[0] + r[1][k] * z[1] + r[2][k] * z[2] } // cam = R^T cel
-        val plate = solver.correctForRefraction(stars, widthPx, heightPx, plate0, camUp(plate0.celFromCam), epochMillis)
+        val plate = solver.refineWithRefraction(stars, widthPx, heightPx, plate0, camUp(plate0.celFromCam), epochMillis)
         return camUp(plate.celFromCam)
     }
 

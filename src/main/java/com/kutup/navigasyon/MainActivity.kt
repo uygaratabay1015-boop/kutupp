@@ -1469,7 +1469,8 @@ class MainActivity : AppCompatActivity() {
                     stars = stars, widthPx = bitmap.width, heightPx = bitmap.height,
                     longSideFovDeg = horizontalFov.toDouble(),
                     pitchDeg = calibration.pitchDeg.toDouble(), rollDeg = calibration.rollDeg.toDouble(),
-                    epochMillis = epochMs, tiltSigmaDeg = tiltSigma, timeSigmaSec = timeSigma
+                    epochMillis = epochMs, tiltSigmaDeg = tiltSigma, timeSigmaSec = timeSigma,
+                    wideFovSearch = source == CaptureSource.GALLERY
                 )
             }
             if (!out.ok) Pair(null, out.message) else Pair(ZenithComputation(out, spread, sysSigma, timeSigma, calNote, upUsed, epochMs), "ok")

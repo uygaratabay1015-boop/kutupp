@@ -308,12 +308,15 @@ class StarPlateSolver(
      */
     fun solve(
         stars: List<Star>, widthPx: Int, heightPx: Int, longSideFovDegGuess: Double,
-        maxMagForVerify: Float = 6.0f, maxMillis: Long = 12_000L, minMatches: Int = 8
+        maxMagForVerify: Float = 6.0f, maxMillis: Long = 12_000L, minMatches: Int = 8,
+        /** Parlak gozlemlerin en az bu orani eslesmeli (yanlis-pozitif korumasi: rastgele eslesme az ve sinirda olur). */
+        minMatchFrac: Double = 0.25, maxRmsDeg: Double = 0.08
     ): PlateSolution? {
         val deadline = System.nanoTime() + maxMillis * 1_000_000L
         if (stars.size < 5 || widthPx < 16 || heightPx < 16) return null
         val sorted = stars.sortedByDescending { it.brightness }.take(40)
         val obs = sorted.map { Obs(it.x.toDouble(), it.y.toDouble()) }
+        val needMatches = max(minMatches, kotlin.math.ceil(minMatchFrac * obs.size).toInt())
         val cx = (widthPx - 1) / 2.0; val cy = (heightPx - 1) / 2.0   // piksel indeksi merkez kabulu (StarDetector ile ayni)
         val longPx = max(widthPx, heightPx).toDouble()
         val f0 = (longPx / 2.0) / tan(Math.toRadians(longSideFovDegGuess) / 2.0)
@@ -361,10 +364,10 @@ class StarPlateSolver(
                     }
                     if (coarse < 6) continue
                     val fit = refine(obs, cx, cy, rot, f, maxMagForVerify) ?: continue
-                    if (fit.matches >= minMatches && fit.rmsRad < Math.toRadians(0.08)) {
+                    if (fit.matches >= needMatches && fit.rmsRad < Math.toRadians(maxRmsDeg)) {
                         if (best == null || fit.matches > best!!.matches ||
                             (fit.matches == best!!.matches && fit.rmsRad < best!!.rmsRad)) best = fit
-                        if (fit.matches >= minMatches + 2) return finalize(best, obs, cx, cy, maxMagForVerify)
+                        if (fit.matches >= needMatches + 2) return finalize(best, obs, cx, cy, maxMagForVerify)
                     }
                 }
             }
@@ -549,7 +552,7 @@ class StarPlateSolver(
         val bore = mulVec(r, doubleArrayOf(0.0, 0.0, 1.0))
         val ra = (Math.toDegrees(kotlin.math.atan2(bore[1], bore[0])) + 360.0) % 360.0
         val dec = Math.toDegrees(kotlin.math.asin(bore[2].coerceIn(-1.0, 1.0)))
-        val longPx = 2.0 * max(cx, cy)
+        val longPx = 2.0 * max(cx, cy) + 1.0   // cx = (w-1)/2 -> uzun kenar w piksel
         val fov = Math.toDegrees(2.0 * atan(longPx / 2.0 / best.f))
         return PlateSolution(r, fov, best.matches, used, Math.toDegrees(best.rmsRad), ra, dec, best.k1)
     }
