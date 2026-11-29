@@ -334,6 +334,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Gunes olcumleri sifirlandi", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.sunCalButton).setOnClickListener { onSunCalibratePressed() }
+        findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.horizonSwitch).apply {
+            isChecked = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getBoolean("use_horizon", false)
+            useHorizon = isChecked
+            setOnCheckedChangeListener { _, on -> useHorizon = on; getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putBoolean("use_horizon", on).apply() }
+        }
         loadSunSightings()
         showHowToShootOnce()
         controlPanel = findViewById(R.id.controlPanel)
@@ -767,7 +772,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Her Gunes olcumu SUN_BURST_N hizli kareden ortalanir (merkez ve egim gurultusu ~1/sqrt(N)).
-    private class SunFrame(val x: Double, val y: Double, val w: Int, val h: Int, val up: DoubleArray, val spread: Float?, val rot: Int, val epochMs: Long, val az: Float)
+    private class SunFrame(val x: Double, val y: Double, val w: Int, val h: Int, val up: DoubleArray, val spread: Float?, val rot: Int, val epochMs: Long, val az: Float, val horizon: HorizonLine? = null)
     private val sunFrames = ArrayList<SunFrame>()
     private var sunBurstActive = false
     private var sunBurstAttempts = 0
@@ -781,9 +786,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun onSunFrame(
         det: SunDetection, w: Int, h: Int, up: DoubleArray?, spreadDeg: Float?, rotDeg: Int,
-        epochMs: Long, compassAz: Float
+        epochMs: Long, compassAz: Float, horizon: HorizonLine? = null
     ) {
-        val frame = if (det.ok && up != null) SunFrame(det.x, det.y, w, h, up, spreadDeg, rotDeg, epochMs, compassAz) else null
+        val frame = if (det.ok && up != null) SunFrame(det.x, det.y, w, h, up, spreadDeg, rotDeg, epochMs, compassAz, horizon) else null
         sunBurstStep(frame, if (!det.ok) "Gunes olcumu basarisiz: ${det.reason}" else "Egim sensoru yetersiz; telefonu sabit tutup tekrar deneyin")
     }
 
@@ -820,23 +825,47 @@ class MainActivity : AppCompatActivity() {
         val epoch = good.map { it.epochMs }.average().toLong()
         val f0 = good[0]
         val extra = if (same.size < sunFrames.size) " (ekran donusu degisen kareler atildi)" else if (n < same.size) " (${same.size - n} oynak kare atildi)" else ""
-        addSunSighting(f0.w, f0.h, good.map { it.x }.average(), good.map { it.y }.average(), meanUp, eff.toFloat(), rot0, epoch, f0.az, n, extra)
+        // Ufuk: karelerin cogunda bulunduysa ve birbiriyle tutarliysa ortalama dikey yon
+        var hUp: DoubleArray? = null; var hLines = 0
+        if (useHorizon) {
+            val fp = sunFPx(f0.w, f0.h)
+            val ups = good.mapNotNull { fr -> fr.horizon?.let { HorizonGeometry.upFromHorizon(it, fr.w, fr.h, fp) } }
+            hLines = ups.size
+            if (ups.size >= Math.max(2, Math.ceil(0.6 * n).toInt())) {
+                val m = unit3(DoubleArray(3) { k -> ups.sumOf { unit3(it)[k] } / ups.size })
+                if (ups.all { angDeg(unit3(it), m) < 0.15 }) hUp = m
+            }
+        }
+        addSunSighting(f0.w, f0.h, good.map { it.x }.average(), good.map { it.y }.average(), meanUp, eff.toFloat(), rot0, epoch, f0.az, n, extra, hUp, hLines)
     }
+
+    @Volatile private var useHorizon = false
+    private fun eyeHeightM(): Double = (findViewById<EditText>(R.id.eyeHeightInput).text.toString().replace(',', '.').toDoubleOrNull() ?: 2.0).coerceIn(0.0, 3000.0)
+    private fun sunFPx(w: Int, h: Int) = (maxOf(w, h) / 2.0) / Math.tan(Math.toRadians(fovForSun() / 2.0))
 
     private fun addSunSighting(
         w: Int, h: Int, cxPx: Double, cyPx: Double, up: DoubleArray, spreadDeg: Float?, rotDeg: Int,
-        epochMs: Long, compassAz: Float, frames: Int, extraNote: String
+        epochMs: Long, compassAz: Float, frames: Int, extraNote: String, hUp: DoubleArray? = null, hLines: Int = 0
     ) {
-        val fPx = (maxOf(w, h) / 2.0) / Math.tan(Math.toRadians(fovForSun() / 2.0))
+        val fPx = sunFPx(w, h)
         val dx = cxPx - (w - 1) / 2.0
         val dy = cyPx - (h - 1) / 2.0
         val vx = dx / fPx; val vy = dy / fPx
         val nrm = Math.sqrt(vx * vx + vy * vy + 1.0)
         val offDeg = Math.toDegrees(Math.atan(Math.hypot(dx, dy) / fPx))
         val calibrated = tiltCalibration.isCalibrated(rotDeg)
-        val upUsed = if (calibrated) tiltCalibration.correct(rotDeg, up) else up
-        val cosz = ((upUsed[0] * vx + upUsed[1] * vy + upUsed[2]) / nrm).coerceIn(-1.0, 1.0)
-        val zApp = Math.toDegrees(Math.acos(cosz))
+        val upSensor = if (calibrated) tiltCalibration.correct(rotDeg, up) else up
+        fun zOf(u: DoubleArray) = Math.toDegrees(Math.acos(((u[0] * vx + u[1] * vy + u[2]) / nrm).coerceIn(-1.0, 1.0)))
+        var usedHorizon = false
+        var horizonNote = if (useHorizon && hUp == null) " Ufuk bulunamadi/tutarsiz (karede net duz ufuk yok): sensor kullanildi." else ""
+        val dipDeg = HorizonGeometry.dipDeg(eyeHeightM())
+        if (hUp != null) {
+            val dev = Math.toDegrees(Math.acos((hUp[0] * upSensor[0] + hUp[1] * upSensor[1] + hUp[2] * upSensor[2]).coerceIn(-1.0, 1.0)))
+            if (dev < 3.0) usedHorizon = true
+            else horizonNote = " Ufuk sensorle uyusmadi (%.1f° fark; dag/engebe olabilir): sensor kullanildi.".format(dev)
+        }
+        val upUsed = if (usedHorizon) hUp!! else upSensor
+        val zApp = if (usedHorizon) zOf(upUsed) + dipDeg else zOf(upUsed)
         if (90.0 - zApp < 8.0) {
             resultTextView.text = "Gunes cok alcak (%.0f°): atmosfer kirilmasi hatayi buyutur. Daha yukselince olcun.".format(90.0 - zApp)
             return
@@ -847,7 +876,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val zTrue = SunEphemeris.trueZenithDistanceDeg(zApp)
-        val sysSigma = if (calibrated) {
+        val sysSigma = if (usedHorizon) 0.0 else if (calibrated) {
             val r = tiltCalibration.residualDeg(rotDeg).let { if (it.isNaN()) 0.1 else it }
             Math.sqrt(0.05 * 0.05 + r * r / tiltCalibration.frameCount(rotDeg))
         } else 0.3
@@ -855,10 +884,16 @@ class MainActivity : AppCompatActivity() {
         val cen2 = Math.max(0.015 * 0.015, 0.03 * 0.03 / frames)
         val sigma = Math.sqrt(sysSigma * sysSigma + spread * spread + (0.03 * offDeg) * (0.03 * offDeg) + cen2)
         val noiseSigma = Math.sqrt(spread * spread + (0.03 * offDeg) * (0.03 * offDeg) + cen2)
-        sunSightings.add(SunSighting(epochMs, zTrue, sigma, compassAz.toDouble(),
-            doubleArrayOf(upUsed[0], upUsed[1], upUsed[2]), doubleArrayOf(vx / nrm, vy / nrm, 1.0 / nrm), noiseSigma, rotDeg))
+        if (usedHorizon) {
+            val elev = 90.0 - zApp
+            val hs = Math.sqrt(0.04 * 0.04 + (0.002 * elev) * (0.002 * elev) + 0.02 * 0.02 + (0.03 * offDeg) * (0.03 * offDeg) + cen2)
+            sunSightings.add(SunSighting(epochMs, zTrue, hs, compassAz.toDouble(), null, null, hs, rotDeg))
+        } else {
+            sunSightings.add(SunSighting(epochMs, zTrue, sigma, compassAz.toDouble(),
+                doubleArrayOf(upUsed[0], upUsed[1], upUsed[2]), doubleArrayOf(vx / nrm, vy / nrm, 1.0 / nrm), noiseSigma, rotDeg))
+        }
         saveSunSightings()
-        val note = "$frames kare ortalandi$extraNote. " + (if (calibrated) "Sensor kalibreli." else "Sensor KALIBRE DEGIL: bilinen konumda 'GUNESLE KALIBRE ET' ile hata kucultun.") +
+        val note = "$frames kare ortalandi$extraNote. " + (if (usedHorizon) "UFUKLA olculdu (ivmeolcersiz, goz yuksekligi %.1f m).".format(eyeHeightM()) else if (calibrated) "Sensor kalibreli." else "Sensor KALIBRE DEGIL: bilinen konumda 'GUNESLE KALIBRE ET' ile hata kucultun.") + horizonNote +
             (if (offDeg > 3.0) " Gunes ortada degildi (%.1f°): bir sonrakinde %s cevirip ortalayin.".format(offDeg, dirHint) else "")
         resultTextView.text = sunResultText(note)
         infoTextView.text = String.format(Locale.US, "Gunes: yukseklik %.2f° | merkezden %.1f° | belirsizlik ±%.2f° | titreme ±%.2f°", 90.0 - zApp, offDeg, sigma, spread)
@@ -1029,9 +1064,11 @@ class MainActivity : AppCompatActivity() {
                             val rawBitmap = imageToBitmap(image)
                             val bitmap = rotateBitmap(rawBitmap, image.imageInfo.rotationDegrees)
                             if (dayCapture) {
-                                val det = SunDetector.detect(bitmap)
                                 val bw = bitmap.width; val bh = bitmap.height
-                                runOnUiThread { onSunFrame(det, bw, bh, upMeasured, tiltSpread, captureRotationDeg, captureEpochMs, compass.getAzimuth()) }
+                                val gray = SunDetector.toGray(bitmap)
+                                val det = SunDetector.detect(gray, bw, bh)
+                                val hLine = if (det.ok && useHorizon) HorizonDetector.detect(gray, bw, bh, det.x) else null
+                                runOnUiThread { onSunFrame(det, bw, bh, upMeasured, tiltSpread, captureRotationDeg, captureEpochMs, compass.getAzimuth(), hLine) }
                                 return@execute
                             }
                             runOnUiThread {

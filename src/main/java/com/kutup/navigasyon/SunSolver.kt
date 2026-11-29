@@ -117,7 +117,7 @@ object SunSolver {
      * Gunes farkli yonlerdeyken (sabah-aksam) sapma, zenit uzakliklarinda cos(azimut) deseni birakir; cozum onu ayirir.
      */
     fun solveWithBias(sightings: List<SunSighting>, priorDeg: Double = 0.3): SunFix? {
-        if (sightings.size < 4 || sightings.any { it.upCam == null || it.vCam == null }) return null
+        if (sightings.size < 4 || sightings.count { it.upCam != null && it.vCam != null } < 4) return null
         val base = solve(sightings) ?: return null
         val ps = sightings.map { SunEphemeris.position(it.epochMs) }
         val n = sightings.size
@@ -128,7 +128,7 @@ object SunSolver {
             val r = DoubleArray(n + 3)
             for (i in 0 until n) {
                 val sg = sightings[i].noiseSigmaDeg ?: sightings[i].sigmaDeg
-                r[i] = (SunEphemeris.zenithDistanceDeg(q[0], q[1], ps[i]) - zTrueFromBias(sightings[i], d)) / sg
+                r[i] = (SunEphemeris.zenithDistanceDeg(q[0], q[1], ps[i]) - (if (sightings[i].upCam == null) sightings[i].zenithDeg else zTrueFromBias(sightings[i], d))) / sg
             }
             for (k in 0 until 3) r[n + k] = d[k] / prior
             return r

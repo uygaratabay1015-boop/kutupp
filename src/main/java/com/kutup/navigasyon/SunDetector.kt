@@ -6,13 +6,14 @@ data class SunDetection(val ok: Boolean, val x: Double = 0.0, val y: Double = 0.
 
 /** Kisa pozlu karedeki doymus Gunes cekirdeginin merkezini bulur (piksel indeksi merkez kabulu). */
 object SunDetector {
-    fun detect(bitmap: Bitmap): SunDetection {
+    fun toGray(bitmap: Bitmap): IntArray {
         val w = bitmap.width; val h = bitmap.height
         val px = IntArray(w * h)
         bitmap.getPixels(px, 0, w, 0, 0, w, h)
-        val gray = IntArray(w * h) { val c = px[it]; (((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8 }
-        return detect(gray, w, h)
+        return IntArray(w * h) { val c = px[it]; (((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8 }
     }
+
+    fun detect(bitmap: Bitmap): SunDetection = detect(toGray(bitmap), bitmap.width, bitmap.height)
 
     fun detect(gray: IntArray, w: Int, h: Int): SunDetection {
         var mx = 0

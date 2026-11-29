@@ -279,3 +279,9 @@ Lens distorsiyonu modellenmez; FOV kamera metadatasindan alinir (+-%7 tolere edi
   TiltCalibration'a eklenir ve gunduz + gece olcumlerinde kullanilir. Simulasyonda 0.25 derece sapmada kullanim hatasi
   medyan ~18 km -> ~3 km; gercek telefonda dogrulanmadi.
 - Uygulama, mevcut olcumlere gore en iyi sonraki olcum saatini onerir.
+
+## Ufuk modu (sekstant mantigi)
+Gelismis ayarlarda "UFUK KULLAN": gunduz Gunes olcumunde karedeki deniz/duz arazi ufku bulunur, ufuk duzleminden
+dikey yon ivmeolcersiz hesaplanir (ufuk cokusu goz yuksekligiyle duzeltilir). Ufuk karede net, duz olmali; dag/engebe ya da
+sensorle >3 derece uyusmazlik varsa otomatik atlanir ve sensore donulur. Simulasyon: ~0.02 derece (~2-3 km) zenit hatasi
+(%0.2 odak hatasiyla); gercek ufuk (sis, dalga, kavis) ve lens bozulmasi dogrulanmadi.
