@@ -34,6 +34,7 @@ data class SunFix(
 
 /** Gunes yuksekliklerinden konum (konum dairelerinin kesisimi, agirlikli en kucuk kareler). Pusula istege bagli ipucu. */
 object SunSolver {
+    private const val COMPASS_SIGMA_DEG = 15.0
     private const val D2R = PI / 180.0
     private class Cand(val lat: Double, val lon: Double, val cost: Double)
 
@@ -76,11 +77,13 @@ object SunSolver {
         val hints = sightings.mapIndexedNotNull { i, s -> s.azimuthHintDeg?.let { i to it } }
         var ambiguous = second != null && second.cost < first.cost + 9.0
         if (ambiguous && hints.isNotEmpty() && second != null) {
-            fun mism(c: Cand): Double = hints.map { (i, h) ->
-                val a = SunEphemeris.azimuthDeg(c.lat, c.lon, ps[i]); abs(((a - h + 540.0) % 360.0) - 180.0)
-            }.average()
-            val m1 = mism(first); val m2 = mism(second)
-            if (abs(m1 - m2) > 25.0) { if (m2 < m1) { chosen = second; other = first }; ambiguous = false }
+            // Pusula (sigma ~15 derece) ile olasilik orani: tum olcumlerin karesel uyumsuzluk farki
+            fun chi(c: Cand): Double = hints.sumOf { (i, h) ->
+                val a = SunEphemeris.azimuthDeg(c.lat, c.lon, ps[i]); val d = ((a - h + 540.0) % 360.0) - 180.0
+                (d / COMPASS_SIGMA_DEG).pow(2)
+            }
+            val c1 = chi(first); val c2 = chi(second)
+            if (abs(c1 - c2) > 6.0) { if (c2 < c1) { chosen = second; other = first }; ambiguous = false }
         }
         val cov = covariance(chosen.lat, chosen.lon, ps, sightings)
         val chi2 = chosen.cost

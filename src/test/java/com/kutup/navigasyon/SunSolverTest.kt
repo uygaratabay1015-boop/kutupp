@@ -231,6 +231,47 @@ class SunSolverTest {
         println("  TUMU       | %s | %s | %s".format(md(tot[0]), md(tot[1]), md(tot[2])))
     }
 
+    /** Ufuk modu: ivmeolcer yok; Gunes alcakken (<=35 derece) ufka gore yukseklik, sigma ~0.034 derece (ufuk+merkez+cokus). */
+    @Test fun tenSitesHorizonDayReport() {
+        data class Site(val name: String, val lat: Double, val lon: Double, val day: Triple<Int, Int, Int>)
+        val sites = listOf(
+            Site("Istanbul", 41.0, 29.0, Triple(2026, 11, 29)), Site("Ankara", 39.9, 32.8, Triple(2026, 6, 21)),
+            Site("Londra", 51.5, -0.1, Triple(2026, 6, 21)), Site("New York", 40.7, -74.0, Triple(2026, 9, 22)),
+            Site("Sydney", -33.9, 151.2, Triple(2026, 12, 21)), Site("Cape Town", -33.9, 18.4, Triple(2026, 12, 21)),
+            Site("Quito", -0.2, -78.5, Triple(2026, 3, 20)), Site("Singapur", 1.35, 103.8, Triple(2026, 3, 20)),
+            Site("Reykjavik", 64.1, -21.9, Triple(2026, 6, 21)), Site("Tokyo", 35.7, 139.7, Triple(2026, 10, 10)))
+        println("UFUK MODU GUNDUZ (sabah+aksam, Gunes 8-35 derece, 6 olcum)")
+        val all = ArrayList<Double>()
+        for (st in sites) {
+            val errs = ArrayList<Double>()
+            for (seed in 1L..20L) {
+                val rng = Random(seed * 7 + 3)
+                val base = ZonedDateTime.of(st.day.first, st.day.second, st.day.third, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+                val sights = ArrayList<SunSighting>()
+                var tl = 5.0
+                while (tl <= 19.0) {
+                    val t = base + ((tl - st.lon / 15.0) * 3_600_000.0).toLong()
+                    val p = SunEphemeris.position(t)
+                    val z = SunEphemeris.zenithDistanceDeg(st.lat, st.lon, p)
+                    val alt = 90 - z
+                    if (alt in 8.0..35.0) sights.add(SunSighting(t, z + rng.nextGaussian() * 0.034, 0.034, SunEphemeris.azimuthDeg(st.lat, st.lon, p) + rng.nextGaussian() * 15))
+                    tl += 0.5
+                }
+                // sabahtan ve aksamdan 3'er olcum
+                val am = sights.filter { SunEphemeris.azimuthDeg(st.lat, st.lon, SunEphemeris.position(it.epochMs)) < 180 }.take(3)
+                val pm = sights.filter { SunEphemeris.azimuthDeg(st.lat, st.lon, SunEphemeris.position(it.epochMs)) >= 180 }.takeLast(3)
+                val use = am + pm
+                if (use.size < 2) continue
+                val f = SunSolver.solve(use) ?: continue
+                errs.add(ZenithFix.greatCircleKm(st.lat, st.lon, f.latDeg, f.lonDeg))
+            }
+            errs.sort(); all.addAll(errs)
+            println("  %-10s | %s (n=%d)".format(st.name, if (errs.isEmpty()) "yok" else "%5.1f km".format(errs[errs.size / 2]), errs.size))
+        }
+        all.sort()
+        println("  TUMU       | %5.1f km (p90 %5.1f)".format(all[all.size / 2], all[(all.size * 0.9).toInt()]))
+    }
+
     @Test fun detectsSunCentroid() {
         val w = 1200; val h = 900
         val rng = Random(5)

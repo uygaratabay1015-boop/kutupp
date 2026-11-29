@@ -775,6 +775,9 @@ class MainActivity : AppCompatActivity() {
         fix.biasDeg?.let { sb.append(String.format(Locale.US, "\nEgim sapmasi kestirildi ve giderildi: %.2f°", it)) }
         if (span < 20) sb.append("\nOlcumler arasi sure kisa (${span} dk): hata buyuk olabilir, daha sonra bir olcum daha alin.")
         else if (fix.errorKm68 > 100) sb.append("\nGeometri zayif: farkli saatte bir olcum daha alin.")
+        val decNow = SunEphemeris.position(sunSightings.last().epochMs).decDeg
+        if (abs(fix.latDeg) < 12.0 && abs(decNow) < 4.0)
+            sb.append("\nUYARI: ekvator yakini + ekinoks donemi: Gunes geometrisi kuzey/guneyi ayiramiyor, hata buyuk olabilir. Gece (yildiz) modunu kullanin.")
         if (!fix.ambiguous) {
             val nb = SunSolver.bestNextTime(sunSightings, fix, System.currentTimeMillis())
             if (nb != null && nb.expectedKm < fix.errorKm68 * 0.85) {
