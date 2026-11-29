@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         private const val SENSOR_WARMUP_MS = 120_000L
         const val SHAKY_TILT_SPREAD_DEG = 1.0f
         private const val REQUEST_CODE_PERMISSIONS = 10
+        private const val REQUEST_CODE_LOCATION = 11
         private val REQUIRED_PERMISSIONS = arrayOf(Manifest.permission.CAMERA)
     }
 
@@ -288,6 +289,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         startPressure()
+        startGps()
         if (::compass.isInitialized) compass.startListening()
         if (::tiltSensor.isInitialized) tiltSensor.startListening()
         aimGuide.reset()
@@ -296,6 +298,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         stopPressure()
+        stopGps()
         aimHandler.removeCallbacks(aimTick)
         if (::compass.isInitialized) compass.stopListening()
         if (::tiltSensor.isInitialized) tiltSensor.stopListening()
@@ -338,6 +341,19 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Gunes olcumleri ve birlesik sonuc sifirlandi", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.sunCalButton).setOnClickListener { onSunCalibratePressed() }
+        findViewById<Button>(R.id.exportLogButton).setOnClickListener { exportLogLauncher.launch("kutup_sonuclar.csv") }
+        findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.gpsCheckSwitch).apply {
+            gpsCheckOn = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getBoolean("gps_check", false)
+            isChecked = gpsCheckOn
+            setOnCheckedChangeListener { _, on ->
+                gpsCheckOn = on
+                getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putBoolean("gps_check", on).apply()
+                if (on) {
+                    if (hasLocationPermission()) startGps()
+                    else ActivityCompat.requestPermissions(this@MainActivity, arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_CODE_LOCATION)
+                } else stopGps()
+            }
+        }
         findViewById<EditText>(R.id.temperatureInput).apply {
             val prefsT = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
             val saved = prefsT.getString("air_temp_c", "") ?: ""
@@ -495,6 +511,13 @@ class MainActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CODE_LOCATION) {
+            if (hasLocationPermission()) startGps() else {
+                Toast.makeText(this, "Konum izni verilmedi: GPS dogrulama kapali", Toast.LENGTH_SHORT).show()
+                gpsCheckOn = false; findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.gpsCheckSwitch).isChecked = false
+            }
+            return
+        }
         if (requestCode == REQUEST_CODE_PERMISSIONS) {
             if (allPermissionsGranted()) {
                 startCamera()
@@ -760,11 +783,102 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ hareket (running fix)
+    /** (rota derece, hiz km/sa). Hiz bos/0: sabit gozlemci. */
+    private fun motionInputs(): Pair<Double, Double> {
+        val c = findViewById<EditText>(R.id.courseInput).text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
+        val v = findViewById<EditText>(R.id.speedInput).text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
+        return ((c % 360.0) + 360.0) % 360.0 to v.coerceIn(0.0, 1000.0)
+    }
+
+    // ------------------------------------------------------------------ GPS ile dogrulama (yalnizca test; varsayilan kapali)
+    private var lastGps: android.location.Location? = null
+    private var gpsCheckOn = false
+    private val gpsListener = object : android.location.LocationListener {
+        override fun onLocationChanged(l: android.location.Location) { lastGps = l }
+        @Deprecated("eski API") override fun onStatusChanged(p: String?, s: Int, e: android.os.Bundle?) {}
+        override fun onProviderEnabled(p: String) {}
+        override fun onProviderDisabled(p: String) {}
+    }
+
+    private fun hasLocationPermission() =
+        ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun startGps() {
+        if (!gpsCheckOn || !hasLocationPermission()) return
+        try {
+            val lm = getSystemService(LOCATION_SERVICE) as android.location.LocationManager
+            lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER)?.let { lastGps = it }
+            lm.requestLocationUpdates(android.location.LocationManager.GPS_PROVIDER, 2000L, 0f, gpsListener, mainLooper)
+        } catch (e: Exception) { Log.w(TAG, "GPS baslatilamadi", e) }
+    }
+
+    private fun stopGps() {
+        try { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(gpsListener) } catch (_: Exception) {}
+    }
+
+    /** Taze (<5 dk, <100 m) GPS konumu varsa. */
+    private fun freshGps(): android.location.Location? {
+        val g = lastGps ?: return null
+        val ageMs = (android.os.SystemClock.elapsedRealtimeNanos() - g.elapsedRealtimeNanos) / 1_000_000L
+        return if (ageMs in 0..300_000L && g.accuracy in 0f..100f) g else null
+    }
+
+    private fun gpsLine(lat: Double, lon: Double): String {
+        if (!gpsCheckOn) return ""
+        val g = freshGps() ?: return "\nGPS dogrulama: GPS konumu yok (acik alanda bekleyin)"
+        val d = ZenithFix.greatCircleKm(lat, lon, g.latitude, g.longitude)
+        return String.format(Locale.US, "\nGPS'E GORE GERCEK HATA: %.2f km (GPS ±%.0f m)", d, g.accuracy)
+    }
+
+    /** Sonuc gunlugu (CSV satirlari, en fazla 500). GPS aciksa gercek hata da yazilir. */
+    private fun logResult(kind: String, lat: Double, lon: Double, err68: Double) {
+        val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
+        val g = if (gpsCheckOn) freshGps() else null
+        val trueErr = g?.let { ZenithFix.greatCircleKm(lat, lon, it.latitude, it.longitude) }
+        val (c, v) = motionInputs()
+        val line = String.format(Locale.US, "%s,%s,%.6f,%.6f,%.2f,%s,%s,%s,%s,%s,%.1f,%.1f,%.1f,%s",
+            java.time.Instant.now().toString(), kind, lat, lon, err68,
+            g?.let { "%.6f".format(Locale.US, it.latitude) } ?: "", g?.let { "%.6f".format(Locale.US, it.longitude) } ?: "",
+            g?.let { "%.0f".format(Locale.US, it.accuracy) } ?: "", trueErr?.let { "%.3f".format(Locale.US, it) } ?: "",
+            if (tiltCalibration.isCalibrated(selectedDisplayRotationDeg)) "kalibreli" else "kalibresiz",
+            SunEphemeris.pressureHpa, c, v, if (useHorizon) "ufuk" else "")
+        val old = prefs.getString("result_log", "") ?: ""
+        val lines = (old.lines().filter { it.isNotBlank() } + line).takeLast(500)
+        prefs.edit().putString("result_log", lines.joinToString("\n")).apply()
+    }
+
+    private val exportLogLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val body = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getString("result_log", "") ?: ""
+            contentResolver.openOutputStream(uri)?.use {
+                it.write(("zaman_utc,yontem,enlem,boylam,tahmini_hata68_km,gps_enlem,gps_boylam,gps_dogruluk_m,gercek_hata_km,kalibrasyon,basinc_hpa,rota,hiz_kmsa,ufuk\n" + body + "\n").toByteArray())
+            }
+            Toast.makeText(this, "Sonuc gunlugu kaydedildi", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) { Toast.makeText(this, "Kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show() }
+    }
+
+    /** Kalibrasyon diyaloglari icin: taze GPS varsa onu, yoksa son girilen degeri onerir. */
+    private fun calDefault(key: String, isLat: Boolean): String {
+        val g = if (gpsCheckOn) freshGps() else null
+        if (g != null && g.accuracy <= 30f) return "%.6f".format(Locale.US, if (isLat) g.latitude else g.longitude)
+        return getSharedPreferences("kutup_prefs", MODE_PRIVATE).getString(key, "") ?: ""
+    }
+
     // ------------------------------------------------------------------ birlesik sonuc (ayni yerden bagimsiz sonuclar)
     private var fixHistory: MutableList<FixRecord> = ArrayList()
 
     /** Sonucu gecmise ekler ve birlesik satiri dondurur. Gunes sonucu her yeni olcumde yeniden hesaplandigi icin tek kayit tutulur. */
     private fun recordFix(lat: Double, lon: Double, err68: Double, kind: String): String {
+        logResult(kind, lat, lon, err68)
+        val gps = gpsLine(lat, lon)
+        if (motionInputs().second > 0) return gps   // hareket halinde: farkli yerlerin sonuclari birlestirilmez
+        return gps + recordFixCombined(lat, lon, err68, kind)
+    }
+
+    private fun recordFixCombined(lat: Double, lon: Double, err68: Double, kind: String): String {
         if (kind == "gunes") fixHistory.removeAll { it.kind == "gunes" }
         val now = System.currentTimeMillis()
         fixHistory.removeAll { now - it.epochMs > 48L * 3600_000L }
@@ -780,7 +894,9 @@ class MainActivity : AppCompatActivity() {
     private fun sunResultText(note: String): String {
         val n = sunSightings.size
         if (n < 2) return "Gunes olcumu $n/2 kaydedildi. $note\nIkinci olcumu en az ~20 dk, tercihen 1-3 saat sonra alin (Gunesin yonu degismeli)."
-        val fix = (if (n >= 4) SunSolver.solveWithBias(sunSightings, 0.3) else null) ?: SunSolver.solve(sunSightings) ?: return "Konum hesaplanamadi"
+        val (courseDeg, speedKmh) = motionInputs()
+        val solveSet = SunSolver.applyMotion(sunSightings, courseDeg, speedKmh)
+        val fix = (if (n >= 4) SunSolver.solveWithBias(solveSet, 0.3) else null) ?: SunSolver.solve(solveSet) ?: return "Konum hesaplanamadi"
         val span = (sunSightings.maxOf { it.epochMs } - sunSightings.minOf { it.epochMs }) / 60000L
         val sb = StringBuilder()
         sb.append(String.format(Locale.US, "KONUMUNUZ (GUNES, %d olcum)\n%.4f°%s  %.4f°%s\nTahmini hata: ~%.0f km",
@@ -795,14 +911,16 @@ class MainActivity : AppCompatActivity() {
         if (abs(fix.latDeg) < 12.0 && abs(decNow) < 4.0)
             sb.append("\nUYARI: ekvator yakini + ekinoks donemi: Gunes geometrisi kuzey/guneyi ayiramiyor, hata buyuk olabilir. Gece (yildiz) modunu kullanin.")
         if (!fix.ambiguous) {
-            val nb = SunSolver.bestNextTime(sunSightings, fix, System.currentTimeMillis())
+            val nb = if (speedKmh > 0) null else SunSolver.bestNextTime(solveSet, fix, System.currentTimeMillis())
             if (nb != null && nb.expectedKm < fix.errorKm68 * 0.85) {
                 val hhmm = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(nb.epochMs))
                 sb.append(String.format(Locale.US, "\nEn iyi sonraki olcum: ~%s (yerel saat) -> beklenen hata ~%.0f km", hhmm, nb.expectedKm))
             }
         }
         if (note.isNotEmpty()) sb.append("\n").append(note)
+        if (speedKmh > 0) sb.append(String.format(Locale.US, "\nHareket duzeltmesi: rota %.0f°, %.1f km/sa (konum SON olcum anina ait)", courseDeg, speedKmh))
         if (!fix.ambiguous && n >= 3) sb.append(recordFix(fix.latDeg, fix.lonDeg, fix.errorKm68, "gunes"))
+        else if (n >= 2) sb.append(gpsLine(fix.latDeg, fix.lonDeg))
         return sb.toString()
     }
 
@@ -819,8 +937,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
-        val latInput = EditText(this).apply { hint = "Enlem (ornek 41.0082)"; setText(prefs.getString("cal_lat", "")) }
-        val lonInput = EditText(this).apply { hint = "Boylam (ornek 28.9784)"; setText(prefs.getString("cal_lon", "")) }
+        val latInput = EditText(this).apply { hint = "Enlem (ornek 41.0082)"; setText(calDefault("cal_lat", true)) }
+        val lonInput = EditText(this).apply { hint = "Boylam (ornek 28.9784)"; setText(calDefault("cal_lon", false)) }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0); addView(latInput); addView(lonInput) }
         AlertDialog.Builder(this)
             .setTitle("Olcumlerin alindigi GERCEK konum")
@@ -1002,8 +1120,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
-        val latInput = EditText(this).apply { hint = "Enlem (ornek 41.0082)"; setText(prefs.getString("cal_lat", "")) }
-        val lonInput = EditText(this).apply { hint = "Boylam (ornek 28.9784)"; setText(prefs.getString("cal_lon", "")) }
+        val latInput = EditText(this).apply { hint = "Enlem (ornek 41.0082)"; setText(calDefault("cal_lat", true)) }
+        val lonInput = EditText(this).apply { hint = "Boylam (ornek 28.9784)"; setText(calDefault("cal_lon", false)) }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 16, 48, 0)

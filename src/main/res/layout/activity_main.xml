@@ -129,6 +129,48 @@
                 android:textColor="@color/white"
                 android:textColorHint="@color/light_gray"
                 android:textSize="11sp" />
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/gpsCheckSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="GPS ILE DOGRULA (test icin: sonucun gercek hatasini gosterir ve kaydeder; kalibrasyonda GPS konumu kullanilir)"
+                android:textColor="@color/light_gray"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+            <Button
+                android:id="@+id/exportLogButton"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:text="SONUC GUNLUGUNU DISA AKTAR (CSV)"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="11sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <EditText
+                    android:id="@+id/courseInput"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="40dp"
+                    android:hint="Rota (derece; hareketliyseniz)"
+                    android:inputType="numberDecimal"
+                    android:textColor="@color/white"
+                    android:textColorHint="@color/light_gray"
+                    android:textSize="11sp" />
+                <EditText
+                    android:id="@+id/speedInput"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="40dp"
+                    android:hint="Hiz (km/sa; sabitseniz bos)"
+                    android:inputType="numberDecimal"
+                    android:textColor="@color/white"
+                    android:textColorHint="@color/light_gray"
+                    android:textSize="11sp" />
+            </LinearLayout>
             <Button
                 android:id="@+id/sunCalButton"
                 android:layout_width="match_parent"

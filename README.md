@@ -307,3 +307,10 @@ egimde). Yildizlar kamera yonunu, ufuk gercek dikeyi verir; ivmeolcer kullanilma
 etkisizdir. Ufka yakin yildizlarin kirilmasi plaka cozumunde odak uzakligiyla birlikte modellenir (refineWithRefraction).
 Simulasyon (kadir <=3, aberasyon+kirilma uygulanmis, elde): 40/48 cozuldu, medyan 1.3 km, p90 2.4 km; ayni karede el sensoru
 ile 11 km. Gercek alacakaranlik goruntusunde (yildiz sayisi, ufuk kontrasti) dogrulanmadi.
+
+## Diger uygulamalardan uyarlananlar
+- GPS ILE DOGRULA (GPS Anti Spoof fikri): istege bagli, varsayilan kapali. Acikken her sonucun GPS'e gore GERCEK hatasi
+  gosterilir ve sonuc gunlugune yazilir; kalibrasyon diyaloglari GPS konumuyla dolar. Konum hesabi GPS kullanmaz.
+- SONUC GUNLUGU (CSV): zaman, yontem, konum, tahmini hata, GPS, gercek hata, kalibrasyon, basinc, rota/hiz, ufuk.
+- Hareket duzeltmesi (running fix; Sextant - Celestial Nav fikri): rota + hiz girilirse Gunes olcumleri son olcum anina
+  ilerletilir. Simulasyon: 18.5 km/sa, 6 saatte duzeltmesiz medyan 44.7 km -> 2.7 km.

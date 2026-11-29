@@ -272,6 +272,30 @@ class SunSolverTest {
         println("  TUMU       | %5.1f km (p90 %5.1f)".format(all[all.size / 2], all[(all.size * 0.9).toInt()]))
     }
 
+    /** Tekne 10 deniz mili/sa (18.5 km/sa), rota 45 derece, 6 saatte ~110 km yol: running fix olmadan buyuk hata. */
+    @Test fun runningFixForMovingObserver() {
+        val speed = 18.52; val course = 45.0
+        val plain = ArrayList<Double>(); val moved = ArrayList<Double>()
+        for (seed in 1L..20L) {
+            val rng = Random(seed)
+            val lat1 = 38.0; val lon1 = 25.0   // son olcum anindaki gercek konum
+            val hrs = listOf(6, 8, 10, 12)       // UTC (yerel ~8-14)
+            val tRef = ms(2026, 6, 21, hrs.last())
+            val sights = hrs.map { h ->
+                val t = ms(2026, 6, 21, h)
+                val back = speed * (tRef - t) / 3_600_000.0
+                val la = lat1 - back * Math.cos(Math.toRadians(course)) / 111.195
+                val lo = lon1 - back * Math.sin(Math.toRadians(course)) / (111.195 * Math.cos(Math.toRadians(lat1)))
+                SunSighting(t, SunEphemeris.zenithDistanceDeg(la, lo, SunEphemeris.position(t)) + rng.nextGaussian() * 0.03, 0.03)
+            }
+            SunSolver.solve(sights)?.let { plain.add(ZenithFix.greatCircleKm(lat1, lon1, it.latDeg, it.lonDeg)) }
+            SunSolver.solve(SunSolver.applyMotion(sights, course, speed))?.let { moved.add(ZenithFix.greatCircleKm(lat1, lon1, it.latDeg, it.lonDeg)) }
+        }
+        plain.sort(); moved.sort()
+        println("HAREKETLI (18.5 km/sa, 6 sa): duzeltmesiz medyan %.1f km, running fix medyan %.1f km".format(plain[plain.size / 2], moved[moved.size / 2]))
+        assertTrue(moved[moved.size / 2] < 8.0 && moved[moved.size / 2] < plain[plain.size / 2] / 3)
+    }
+
     @Test fun detectsSunCentroid() {
         val w = 1200; val h = 900
         val rng = Random(5)

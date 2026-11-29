@@ -3,6 +3,12 @@
     package="com.kutup.navigasyon">
 
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Yalnizca istege bagli "GPS ile dogrula" test ozelligi icin; konum hesabi GPS kullanmaz. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        android:required="false" />
 
     <uses-feature
         android:name="android.hardware.camera"

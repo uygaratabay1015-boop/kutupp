@@ -10,7 +10,9 @@ data class SunSighting(
     /** Sistematik sapma haric rastgele belirsizlik (derece). */
     val noiseSigmaDeg: Double? = null,
     /** Olcumun alindigi ekran donusu (0/90/180/270); bilinmiyorsa -1. Kalibrasyon ayni donusle eslesmeli. */
-    val rotDeg: Int = -1
+    val rotDeg: Int = -1,
+    /** Hareket (running fix): bu olcumun yapildigi yerden REFERANS (son olcum) konumuna yer degistirme, km. */
+    val dNorthKm: Double = 0.0, val dEastKm: Double = 0.0
 )
 
 /** Bilinen konumda Gunesle bulunan sabit egim sapmasi (kamera cercevesinde, birim vektor farki). */
@@ -35,12 +37,35 @@ data class SunFix(
 /** Gunes yuksekliklerinden konum (konum dairelerinin kesisimi, agirlikli en kucuk kareler). Pusula istege bagli ipucu. */
 object SunSolver {
     private const val COMPASS_SIGMA_DEG = 15.0
+
+    /** Olcum anindaki konum = referans konumdan hareket kadar geri. */
+    private fun zd(lat: Double, lon: Double, p: SunPosition, s: SunSighting): Double =
+        if (s.dNorthKm == 0.0 && s.dEastKm == 0.0) SunEphemeris.zenithDistanceDeg(lat, lon, p)
+        else SunEphemeris.zenithDistanceDeg(lat - s.dNorthKm / 111.195, lon - s.dEastKm / (111.195 * cos(lat * D2R).coerceAtLeast(0.01)), p)
+
+    private fun azd(lat: Double, lon: Double, p: SunPosition, s: SunSighting): Double =
+        if (s.dNorthKm == 0.0 && s.dEastKm == 0.0) SunEphemeris.azimuthDeg(lat, lon, p)
+        else SunEphemeris.azimuthDeg(lat - s.dNorthKm / 111.195, lon - s.dEastKm / (111.195 * cos(lat * D2R).coerceAtLeast(0.01)), p)
+
+    /**
+     * Hareketli gozlemci (tekne/arac): sabit rota ve hizla, her olcumu son olcumun yapildigi ana "ilerletir" (running fix).
+     * Sonuc, SON olcum anindaki konumdur.
+     */
+    fun applyMotion(sightings: List<SunSighting>, courseDeg: Double, speedKmh: Double): List<SunSighting> {
+        if (sightings.isEmpty() || speedKmh <= 0.0) return sightings
+        val tRef = sightings.maxOf { it.epochMs }
+        val c = Math.toRadians(courseDeg)
+        return sightings.map {
+            val d = speedKmh * (tRef - it.epochMs) / 3_600_000.0
+            it.copy(dNorthKm = d * cos(c), dEastKm = d * sin(c))
+        }
+    }
     private const val D2R = PI / 180.0
     private class Cand(val lat: Double, val lon: Double, val cost: Double)
 
     private fun cost(lat: Double, lon: Double, ps: List<SunPosition>, s: List<SunSighting>): Double {
         var c = 0.0
-        for (i in s.indices) { val r = (SunEphemeris.zenithDistanceDeg(lat, lon, ps[i]) - s[i].zenithDeg) / s[i].sigmaDeg; c += r * r }
+        for (i in s.indices) { val r = (zd(lat, lon, ps[i], s[i]) - s[i].zenithDeg) / s[i].sigmaDeg; c += r * r }
         return c
     }
 
@@ -51,7 +76,7 @@ object SunSolver {
         repeat(2) {
             if (cur.size < 5 || fix.ambiguous) return fix
             val ps = cur.map { SunEphemeris.position(it.epochMs) }
-            val z = cur.indices.map { i -> abs(SunEphemeris.zenithDistanceDeg(fix.latDeg, fix.lonDeg, ps[i]) - cur[i].zenithDeg) / cur[i].sigmaDeg }
+            val z = cur.indices.map { i -> abs(zd(fix.latDeg, fix.lonDeg, ps[i], cur[i]) - cur[i].zenithDeg) / cur[i].sigmaDeg }
             val worst = z.indices.maxByOrNull { z[it] } ?: return fix
             if (z[worst] < 3.5) return fix
             cur = cur.filterIndexed { i, _ -> i != worst }
@@ -79,7 +104,7 @@ object SunSolver {
         if (ambiguous && hints.isNotEmpty() && second != null) {
             // Pusula (sigma ~15 derece) ile olasilik orani: tum olcumlerin karesel uyumsuzluk farki
             fun chi(c: Cand): Double = hints.sumOf { (i, h) ->
-                val a = SunEphemeris.azimuthDeg(c.lat, c.lon, ps[i]); val d = ((a - h + 540.0) % 360.0) - 180.0
+                val a = azd(c.lat, c.lon, ps[i], sightings[i]); val d = ((a - h + 540.0) % 360.0) - 180.0
                 (d / COMPASS_SIGMA_DEG).pow(2)
             }
             val c1 = chi(first); val c2 = chi(second)
@@ -89,7 +114,7 @@ object SunSolver {
         val chi2 = chosen.cost
         val infl = if (n > 2) max(1.0, chi2 / (n - 2)) else 1.0
         val err = sqrt(((cov[0] + cov[3] * cos(chosen.lat * D2R).pow(2)) * infl)) * 111.195
-        val rms = sqrt(sightings.indices.sumOf { i -> (SunEphemeris.zenithDistanceDeg(chosen.lat, chosen.lon, ps[i]) - sightings[i].zenithDeg).pow(2) } / n)
+        val rms = sqrt(sightings.indices.sumOf { i -> (zd(chosen.lat, chosen.lon, ps[i], sightings[i]) - sightings[i].zenithDeg).pow(2) } / n)
         return SunFix(chosen.lat, chosen.lon, err, rms, ambiguous, other?.lat.takeIf { ambiguous || other != null }, other?.lon.takeIf { ambiguous || other != null }, n)
     }
 
@@ -131,7 +156,7 @@ object SunSolver {
             val r = DoubleArray(n + 3)
             for (i in 0 until n) {
                 val sg = sightings[i].noiseSigmaDeg ?: sightings[i].sigmaDeg
-                r[i] = (SunEphemeris.zenithDistanceDeg(q[0], q[1], ps[i]) - (if (sightings[i].upCam == null) sightings[i].zenithDeg else zTrueFromBias(sightings[i], d))) / sg
+                r[i] = (zd(q[0], q[1], ps[i], sightings[i]) - (if (sightings[i].upCam == null) sightings[i].zenithDeg else zTrueFromBias(sightings[i], d))) / sg
             }
             for (k in 0 until 3) r[n + k] = d[k] / prior
             return r
@@ -178,7 +203,7 @@ object SunSolver {
         if (s.size < 4) return null
         val n = s.size
         val ps = s.map { SunEphemeris.position(it.epochMs) }
-        val zt = DoubleArray(n) { SunEphemeris.zenithDistanceDeg(latDeg, lonDeg, ps[it]) }
+        val zt = DoubleArray(n) { zd(latDeg, lonDeg, ps[it], s[it]) }
         val prior = Math.toRadians(priorDeg)
         fun resid(d: DoubleArray): DoubleArray {
             val r = DoubleArray(n + 3)
@@ -245,9 +270,9 @@ object SunSolver {
             val jtj = DoubleArray(4); val jtr = DoubleArray(2)
             val eps = 1e-4
             for (i in s.indices) {
-                val d0 = SunEphemeris.zenithDistanceDeg(lat, lon, ps[i])
-                val dLat = (SunEphemeris.zenithDistanceDeg(lat + eps, lon, ps[i]) - d0) / eps
-                val dLon = (SunEphemeris.zenithDistanceDeg(lat, lon + eps, ps[i]) - d0) / eps
+                val d0 = zd(lat, lon, ps[i], s[i])
+                val dLat = (zd(lat + eps, lon, ps[i], s[i]) - d0) / eps
+                val dLon = (zd(lat, lon + eps, ps[i], s[i]) - d0) / eps
                 val w = 1.0 / (s[i].sigmaDeg * s[i].sigmaDeg); val r = d0 - s[i].zenithDeg
                 jtj[0] += w * dLat * dLat; jtj[1] += w * dLat * dLon; jtj[3] += w * dLon * dLon
                 jtr[0] += w * dLat * r; jtr[1] += w * dLon * r
@@ -269,9 +294,9 @@ object SunSolver {
     private fun covariance(lat: Double, lon: Double, ps: List<SunPosition>, s: List<SunSighting>): DoubleArray {
         val j = DoubleArray(4); val eps = 1e-4
         for (i in s.indices) {
-            val d0 = SunEphemeris.zenithDistanceDeg(lat, lon, ps[i])
-            val dLat = (SunEphemeris.zenithDistanceDeg(lat + eps, lon, ps[i]) - d0) / eps
-            val dLon = (SunEphemeris.zenithDistanceDeg(lat, lon + eps, ps[i]) - d0) / eps
+            val d0 = zd(lat, lon, ps[i], s[i])
+            val dLat = (zd(lat + eps, lon, ps[i], s[i]) - d0) / eps
+            val dLon = (zd(lat, lon + eps, ps[i], s[i]) - d0) / eps
             val w = 1.0 / (s[i].sigmaDeg * s[i].sigmaDeg)
             j[0] += w * dLat * dLat; j[1] += w * dLat * dLon; j[3] += w * dLon * dLon
         }
