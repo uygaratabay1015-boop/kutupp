@@ -294,3 +294,9 @@ sensorle >3 derece uyusmazlik varsa otomatik atlanir ve sensore donulur. Simulas
   kalibrasyonu bir kez sifirlanir. Gercek telefonlarda bildirilen degerler dogrulanmadi.
 - Ayni yerden alinan gece/gunduz sonuclari hata agirlikli birlestirilir ("BIRLESIK" satiri); tutarsiz sonuc disarida kalir.
 - Yildiz kirilmasi da barometre basinciyla olceklenir; Gunes konumu Yer Zamani (TT) ile hesaplanir.
+
+## Hassasiyet (kod tarafi)
+- Gunes konumu: NREL SPA (+/-0.0003 derece), pvlib referansiyla 0.003 yay-saniyesi icinde ayni. Eski Meeus formulu 31"ye (~1 km) kadar hataliydi.
+- Zaman olcekleri: yildiz zamani UT1 (DUT1 = +0.07 s), yorunge/presesyon TT (UTC + 69.184 s).
+- Kirilma: Bennett + Meeus duzeltmesi (gorunen yukseklik), barometre basinci ve istege bagli hava sicakligi.
+- Ufuk: tam koni modeli (cokus azimut boyunca dogru); 30 m goz yuksekliginde duzlem yaklasimina gore hata 0.016 -> 0.005 derece.

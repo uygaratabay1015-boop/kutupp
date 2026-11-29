@@ -26,6 +26,17 @@ data class ZenithPositionFix(val latitudeDeg: Double, val longitudeDeg: Double)
  * Matrisler [satir][sutun] bicimindedir; sutunlar kamera eksenlerinin ICRS'teki karsiligidir.
  */
 object ZenithFix {
+    /**
+     * UT1 - UTC (s). Telefon UTC verir; Dunya donme acisi UT1 ister. 2026 basi ~+0.07 s (NIST/IERS);
+     * |DUT1| < 0.9 s her zaman, etkisi <= ~0.4 km (ekvatorda). Bu deger ~30 m'ye kadar dogrudur.
+     */
+    const val DUT1_SEC = 0.07
+    /** Yer Zamani - UTC (s): 32.184 + 37 artik saniye (2017'den beri; 2026 sonuna kadar yeni artik saniye yok). */
+    const val TT_MINUS_UTC_SEC = 69.184
+
+    fun julianDateUt1(epochMillis: Long): Double = julianDateUtc(epochMillis) + DUT1_SEC / 86400.0
+    fun julianDateTt(epochMillis: Long): Double = julianDateUtc(epochMillis) + TT_MINUS_UTC_SEC / 86400.0
+
     private const val ARCSEC = PI / (180.0 * 3600.0)
     private const val TWO_PI = 2.0 * PI
     private const val EARTH_RADIUS_KM = 6371.0088
@@ -163,21 +174,20 @@ object ZenithFix {
 
     fun solvePosition(celFromCam: Array<DoubleArray>, upCam: DoubleArray, epochMillis: Long): ZenithPositionFix {
         val jd = julianDateUtc(epochMillis)
-        val zen = mulVec(precessionNutationMatrix(jd), mulVec(celFromCam, unit(upCam)))
+        val zen = mulVec(precessionNutationMatrix(julianDateTt(epochMillis)), mulVec(celFromCam, unit(upCam)))
         val lat = Math.toDegrees(asin(max(-1.0, min(1.0, zen[2]))))
         val ra = atan2(zen[1], zen[0])
-        val lonRaw = Math.toDegrees(ra - greenwichApparentSiderealTime(jd))
+        val lonRaw = Math.toDegrees(ra - greenwichApparentSiderealTime(julianDateUt1(epochMillis)))
         val lon = (((lonRaw + 180.0) % 360.0) + 360.0) % 360.0 - 180.0
         return ZenithPositionFix(lat, lon)
     }
 
     /** Bilinen konum+zamanda zenit yonu, ICRS (solvePosition'in tersi). Sensor kalibrasyonu icin. */
     fun zenithIcrs(latDeg: Double, lonDeg: Double, epochMillis: Long): DoubleArray {
-        val jd = julianDateUtc(epochMillis)
-        val lst = Math.toRadians(lonDeg) + greenwichApparentSiderealTime(jd)
+        val lst = Math.toRadians(lonDeg) + greenwichApparentSiderealTime(julianDateUt1(epochMillis))
         val la = Math.toRadians(latDeg)
         val zTd = doubleArrayOf(cos(la) * cos(lst), cos(la) * sin(lst), sin(la))
-        val p = precessionNutationMatrix(jd)
+        val p = precessionNutationMatrix(julianDateTt(epochMillis))
         // P: ICRS -> true-of-date, ters = devrik
         return DoubleArray(3) { i -> p[0][i] * zTd[0] + p[1][i] * zTd[1] + p[2][i] * zTd[2] }
     }

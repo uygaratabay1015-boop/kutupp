@@ -338,6 +338,21 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Gunes olcumleri ve birlesik sonuc sifirlandi", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.sunCalButton).setOnClickListener { onSunCalibratePressed() }
+        findViewById<EditText>(R.id.temperatureInput).apply {
+            val prefsT = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
+            val saved = prefsT.getString("air_temp_c", "") ?: ""
+            setText(saved)
+            saved.replace(',', '.').toDoubleOrNull()?.let { SunEphemeris.temperatureC = it }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) {
+                    val t = e?.toString() ?: ""
+                    SunEphemeris.temperatureC = t.replace(',', '.').toDoubleOrNull() ?: 10.0
+                    prefsT.edit().putString("air_temp_c", t).apply()
+                }
+            })
+        }
         findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.horizonSwitch).apply {
             isChecked = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getBoolean("use_horizon", false)
             useHorizon = isChecked
@@ -893,7 +908,8 @@ class MainActivity : AppCompatActivity() {
         var hUp: DoubleArray? = null; var hLines = 0
         if (useHorizon) {
             val fp = sunFPx(f0.w, f0.h)
-            val ups = good.mapNotNull { fr -> fr.horizon?.let { HorizonGeometry.upFromHorizon(it, fr.w, fr.h, fp, fr.pp?.get(0) ?: 0.0, fr.pp?.get(1) ?: 0.0) } }
+            val dipH = HorizonGeometry.dipDeg(eyeHeightM())
+            val ups = good.mapNotNull { fr -> fr.horizon?.let { HorizonGeometry.trueUpFromHorizon(it, fr.w, fr.h, fp, fr.pp?.get(0) ?: 0.0, fr.pp?.get(1) ?: 0.0, dipH) } }
             hLines = ups.size
             if (ups.size >= Math.max(2, Math.ceil(0.6 * n).toInt())) {
                 val m = unit3(DoubleArray(3) { k -> ups.sumOf { unit3(it)[k] } / ups.size })
@@ -929,7 +945,7 @@ class MainActivity : AppCompatActivity() {
             else horizonNote = " Ufuk sensorle uyusmadi (%.1f° fark; dag/engebe olabilir): sensor kullanildi.".format(dev)
         }
         val upUsed = if (usedHorizon) hUp!! else upSensor
-        val zApp = if (usedHorizon) zOf(upUsed) + dipDeg else zOf(upUsed)
+        val zApp = zOf(upUsed)   // ufukta koni modeli cokusu zaten iceriyor
         if (90.0 - zApp < 8.0) {
             resultTextView.text = "Gunes cok alcak (%.0f°): atmosfer kirilmasi hatayi buyutur. Daha yukselince olcun.".format(90.0 - zApp)
             return

@@ -85,6 +85,29 @@ object HorizonGeometry {
         return if (u[1] > 0) doubleArrayOf(-u[0], -u[1], -u[2]) else u
     }
 
+    /**
+     * Tam koni modeli: gorunen ufuk, gercek yataydan [dipDeg] asagida (yukari vektorle 90+dip aci yapan koni).
+     * Ufuk dogrusunun iki ucundaki isinlarin ikisi de up.r = -sin(dip) sartini saglar; buradan GERCEK yukari yon bulunur
+     * (duzlem + sonradan cokus eklemenin aksine azimut boyunca dogru).
+     */
+    fun trueUpFromHorizon(line: HorizonLine, w: Int, h: Int, fPx: Double, ppx: Double = 0.0, ppy: Double = 0.0, dipDeg: Double): DoubleArray? {
+        val n = upFromHorizon(line, w, h, fPx, ppx, ppy) ?: return null
+        val cx = (w - 1) / 2.0 + ppx; val cy = (h - 1) / 2.0 + ppy
+        fun unitRay(x: Double): DoubleArray {
+            val y = line.a * x + line.b
+            val v = doubleArrayOf((x - cx) / fPx, (y - cy) / fPx, 1.0)
+            val l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return doubleArrayOf(v[0] / l, v[1] / l, v[2] / l)
+        }
+        val r1 = unitRay(w * 0.1); val r2 = unitRay(w * 0.9)
+        val q0 = doubleArrayOf(r1[0] + r2[0], r1[1] + r2[1], r1[2] + r2[2])
+        val ql = sqrt(q0[0] * q0[0] + q0[1] * q0[1] + q0[2] * q0[2])
+        val q = doubleArrayOf(q0[0] / ql, q0[1] / ql, q0[2] / ql)
+        val cq = q[0] * r1[0] + q[1] * r1[1] + q[2] * r1[2]
+        val sp = (-sin(Math.toRadians(dipDeg)) / cq).coerceIn(-0.2, 0.2)
+        val cp = sqrt(1.0 - sp * sp)
+        return doubleArrayOf(cp * n[0] + sp * q[0], cp * n[1] + sp * q[1], cp * n[2] + sp * q[2])
+    }
+
     /** Ufuk cokusu (derece): ~1.76 dakika * sqrt(goz yuksekligi m). */
     fun dipDeg(eyeHeightM: Double): Double = 1.76 / 60.0 * sqrt(max(0.0, eyeHeightM))
 }

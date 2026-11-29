@@ -2,7 +2,7 @@ package com.kutup.navigasyon
 
 import kotlin.math.*
 
-/** Gorunur Gunes konumu (tarih ekinoksu/ekliptigine gore, sapma+aberasyon dahil). Meeus bol.25, ~0.01° dogruluk. */
+/** Gorunur, yer merkezli Gunes konumu (gercek ekinoks; nutasyon+aberasyon dahil). NREL SPA, ~0.0003° dogruluk. */
 data class SunPosition(val raDeg: Double, val decDeg: Double, val gastDeg: Double)
 
 object SunEphemeris {
@@ -10,6 +10,12 @@ object SunEphemeris {
     private const val R2D = 180.0 / PI
 
     fun position(epochMillis: Long): SunPosition {
+        val a = SunSpa.apparent(ZenithFix.julianDateUt1(epochMillis), ZenithFix.julianDateTt(epochMillis))
+        return SunPosition(a.raDeg, a.decDeg, a.gastDeg)
+    }
+
+    /** Eski dusuk hassasiyetli formul (Meeus bol.25, ~0.01°); yalnizca karsilastirma/test icin. */
+    fun positionMeeus(epochMillis: Long): SunPosition {
         val jd = ZenithFix.julianDateUtc(epochMillis)
         // Gunes teorisi Yer Zamani (TT) ister: TT - UTC ~ 69.2 s (2026). Yildiz zamani UT ile kalir.
         val t = (jd + 69.2 / 86400.0 - 2451545.0) / 36525.0
@@ -54,14 +60,26 @@ object SunEphemeris {
         return (az + 180.0 + 360.0) % 360.0
     }
 
-    /** Gorunen (kirilmali) yukseklikten kirilma duzeltmesi (derece, Bennett; 1010 hPa, 10 C). */
     /** Yerel hava basinci (hPa): telefonun barometresinden; kirilma bununla orantili olceklenir. Varsayilan 1010. */
     @Volatile var pressureHpa: Double = 1010.0
         set(v) { field = v.coerceIn(500.0, 1090.0) }
 
+    /** Hava sicakligi (C): kullanici girerse; kirilma 283/(273+T) ile olceklenir. Varsayilan 10. */
+    @Volatile var temperatureC: Double = 10.0
+        set(v) { field = v.coerceIn(-50.0, 55.0) }
+
+    /** Basinc/sicaklik olcegi (standart 1010 hPa, 10 C). */
+    fun weatherScale(): Double = (pressureHpa / 1010.0) * (283.0 / (273.0 + temperatureC))
+
+    /**
+     * Gorunen yukseklikten kirilma (derece): Bennett formulu + Meeus duzeltmesi (~0.015 yay-dakikasi, h > 5 derece),
+     * yerel basinc/sicaklikla olceklenir.
+     */
     fun refractionDeg(apparentAltDeg: Double): Double {
         val h = apparentAltDeg.coerceAtLeast(-1.0)
-        return 1.02 / tan((h + 10.3 / (h + 5.11)) * D2R) / 60.0 * (pressureHpa / 1010.0)
+        val r0 = 1.0 / tan((h + 7.31 / (h + 4.4)) * D2R)
+        val r = r0 - 0.06 * sin((14.7 * r0 + 13.0) * D2R)
+        return r / 60.0 * weatherScale()
     }
 
     /** Olculen (gorunen) zenit uzakligindan geometrik, geosentrik zenit uzakligi (kirilma + paralaks). */

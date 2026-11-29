@@ -120,6 +120,15 @@
                 android:textColor="@color/white"
                 android:textColorHint="@color/light_gray"
                 android:textSize="11sp" />
+            <EditText
+                android:id="@+id/temperatureInput"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:hint="Hava sicakligi (C, istege bagli; kirilma duzeltmesi)"
+                android:inputType="numberDecimal|numberSigned"
+                android:textColor="@color/white"
+                android:textColorHint="@color/light_gray"
+                android:textSize="11sp" />
             <Button
                 android:id="@+id/sunCalButton"
                 android:layout_width="match_parent"

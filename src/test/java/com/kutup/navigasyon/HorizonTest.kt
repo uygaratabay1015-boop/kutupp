@@ -66,13 +66,33 @@ class HorizonTest {
             val dip = HorizonGeometry.dipDeg(3.0)
             val (g, upTrue) = render(w, h, fPx, pitch, roll, dip, rng)
             val line = HorizonDetector.detect(g, w, h, (w - 1) / 2.0) ?: continue
-            val up = HorizonGeometry.upFromHorizon(line, w, h, fPx * 1.002)!!   // %0.2 odak hatasi
-            val zMeas = Math.toDegrees(acos(up[2].coerceIn(-1.0, 1.0))) + dip
+            val up = HorizonGeometry.trueUpFromHorizon(line, w, h, fPx * 1.002, dipDeg = dip)!!   // %0.2 odak hatasi
+            val zMeas = Math.toDegrees(acos(up[2].coerceIn(-1.0, 1.0)))
             val zTrue = Math.toDegrees(acos(upTrue[2].coerceIn(-1.0, 1.0)))
             errs.add(abs(zMeas - zTrue))
         }
         errs.sort()
         println("UFUK+GUNES: zenit uzakligi hatasi medyan %.3f deg, maks %.3f deg (n=%d, odak hatasi %%0.2)".format(errs[errs.size / 2], errs.last(), errs.size))
         assertTrue(errs.last() < 0.08)
+    }
+
+    @Test fun coneModelRecoversTrueVertical() {
+        val w = 1600; val h = 1200; val fPx = (w / 2.0) / tan(Math.toRadians(35.0))
+        val rng = Random(21)
+        val plane = ArrayList<Double>(); val cone = ArrayList<Double>()
+        for (t in 0 until 12) {
+            val pitch = 5.0 + rng.nextDouble() * 15; val roll = (rng.nextDouble() - 0.5) * 12
+            val dip = HorizonGeometry.dipDeg(30.0)   // yuksek gemi gu vertesi: ~0.16 derece
+            val (g, upTrue) = render(w, h, fPx, pitch, roll, dip, rng)
+            val line = HorizonDetector.detect(g, w, h, (w - 1) / 2.0) ?: continue
+            val c = HorizonGeometry.trueUpFromHorizon(line, w, h, fPx, dipDeg = dip)!!
+            val n = HorizonGeometry.upFromHorizon(line, w, h, fPx)!!
+            fun zen(u: DoubleArray) = Math.toDegrees(acos(u[2].coerceIn(-1.0, 1.0)))
+            cone.add(abs(zen(c) - zen(upTrue)))
+            plane.add(abs(zen(n) + dip - zen(upTrue)))
+        }
+        cone.sort(); plane.sort()
+        println("UFUK KONI: zenit hatasi duzlem+cokus medyan %.4f deg, koni medyan %.4f deg (30 m goz yuksekligi)".format(plane[plane.size / 2], cone[cone.size / 2]))
+        assertTrue(cone[cone.size / 2] <= plane[plane.size / 2] + 1e-4)
     }
 }

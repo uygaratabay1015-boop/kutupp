@@ -14,7 +14,7 @@ class TiltCalibrationTest {
 
     /** Konum/saat/yon -> kamera->ICRS donusumu (kamera: x sag, y asagi, z bakis). */
     private fun sceneRotation(lat: Double, lon: Double, epoch: Long, pitch: Double, roll: Double, az: Double): Array<DoubleArray> {
-        val jd = ZenithFix.julianDateUtc(epoch)
+        val jd = ZenithFix.julianDateUt1(epoch); val jdTt = ZenithFix.julianDateTt(epoch)
         val lst = Math.toRadians(lon) + ZenithFix.greenwichApparentSiderealTime(jd)
         val la = Math.toRadians(lat)
         val east = doubleArrayOf(-sin(lst), cos(lst), 0.0)
@@ -26,7 +26,7 @@ class TiltCalibrationTest {
         val q = cross(b, w)
         val x = DoubleArray(3) { -sin(rr) * w[it] + cos(rr) * q[it] }
         val y = DoubleArray(3) { -cos(rr) * w[it] - sin(rr) * q[it] }
-        val pn = ZenithFix.precessionNutationMatrix(jd)
+        val pn = ZenithFix.precessionNutationMatrix(jdTt)
         fun toIcrs(v: DoubleArray) = DoubleArray(3) { i -> pn[0][i] * v[0] + pn[1][i] * v[1] + pn[2][i] * v[2] }
         val xi = toIcrs(x); val yi = toIcrs(y); val zi = toIcrs(b)
         return Array(3) { i -> doubleArrayOf(xi[i], yi[i], zi[i]) }
