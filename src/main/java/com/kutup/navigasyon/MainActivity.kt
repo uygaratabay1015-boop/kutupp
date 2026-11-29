@@ -308,7 +308,7 @@ class MainActivity : AppCompatActivity() {
         dayNightButton = findViewById(R.id.dayNightButton)
         sunResetButton = findViewById(R.id.sunResetButton)
         dayNightButton.setOnClickListener {
-            if (burstActive) { Toast.makeText(this, "Seri cekim surerken mod degistirilemez", Toast.LENGTH_SHORT).show() }
+            if (burstActive || sunBurstActive) { Toast.makeText(this, "Cekim surerken mod degistirilemez", Toast.LENGTH_SHORT).show() }
             else { dayMode = !dayMode; applyDayNightUi() }
         }
         sunResetButton.setOnClickListener {
@@ -316,6 +316,7 @@ class MainActivity : AppCompatActivity() {
             if (dayMode) resultTextView.text = "Gunes olcumleri silindi. Yeni olcum icin KONUMU BUL'a basin."
             Toast.makeText(this, "Gunes olcumleri sifirlandi", Toast.LENGTH_SHORT).show()
         }
+        findViewById<Button>(R.id.sunCalButton).setOnClickListener { onSunCalibratePressed() }
         loadSunSightings()
         showHowToShootOnce()
         controlPanel = findViewById(R.id.controlPanel)
@@ -561,7 +562,7 @@ class MainActivity : AppCompatActivity() {
     private fun resetCameraSession() {
         if (nightOptions == null && sunOptions == null) return
         restoreAutoExposure()
-        aimHandler.postDelayed({ if (!isDestroyed && !burstActive) startCamera() }, 400L)
+        aimHandler.postDelayed({ if (!isDestroyed && !burstActive && !sunBurstActive) startCamera() }, 400L)
     }
 
     private fun updateVerticalFovFromCamera(cam: Camera?) {
@@ -654,7 +655,7 @@ class MainActivity : AppCompatActivity() {
         val s = sunSightings.joinToString("\n") {
             val u = it.upCam; val v = it.vCam
             "${it.epochMs},${it.zenithDeg},${it.sigmaDeg},${it.azimuthHintDeg ?: Double.NaN}" +
-                if (u != null && v != null) ",${u[0]},${u[1]},${u[2]},${v[0]},${v[1]},${v[2]},${it.noiseSigmaDeg ?: it.sigmaDeg}" else ""
+                if (u != null && v != null) ",${u[0]},${u[1]},${u[2]},${v[0]},${v[1]},${v[2]},${it.noiseSigmaDeg ?: it.sigmaDeg},${it.rotDeg}" else ""
         }
         getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putString("sun_sightings", s).apply()
     }
@@ -671,7 +672,8 @@ class MainActivity : AppCompatActivity() {
                 if (now - t > 24L * 3600_000L) continue
                 val az = p[3].toDouble().takeIf { !it.isNaN() }
                 if (p.size >= 11) sunSightings.add(SunSighting(t, p[1].toDouble(), p[2].toDouble(), az,
-                    doubleArrayOf(p[4].toDouble(), p[5].toDouble(), p[6].toDouble()), doubleArrayOf(p[7].toDouble(), p[8].toDouble(), p[9].toDouble()), p[10].toDouble()))
+                    doubleArrayOf(p[4].toDouble(), p[5].toDouble(), p[6].toDouble()), doubleArrayOf(p[7].toDouble(), p[8].toDouble(), p[9].toDouble()), p[10].toDouble(),
+                    if (p.size >= 12) p[11].toInt() else -1))
                 else sunSightings.add(SunSighting(t, p[1].toDouble(), p[2].toDouble(), az))
             } catch (e: Exception) { /* bozuk satiri atla */ }
         }
@@ -691,21 +693,126 @@ class MainActivity : AppCompatActivity() {
         fix.biasDeg?.let { sb.append(String.format(Locale.US, "\nEgim sapmasi kestirildi ve giderildi: %.2f°", it)) }
         if (span < 20) sb.append("\nOlcumler arasi sure kisa (${span} dk): hata buyuk olabilir, daha sonra bir olcum daha alin.")
         else if (fix.errorKm68 > 100) sb.append("\nGeometri zayif: farkli saatte bir olcum daha alin.")
+        if (!fix.ambiguous) {
+            val nb = SunSolver.bestNextTime(sunSightings, fix, System.currentTimeMillis())
+            if (nb != null && nb.expectedKm < fix.errorKm68 * 0.85) {
+                val hhmm = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(nb.epochMs))
+                sb.append(String.format(Locale.US, "\nEn iyi sonraki olcum: ~%s (yerel saat) -> beklenen hata ~%.0f km", hhmm, nb.expectedKm))
+            }
+        }
         if (note.isNotEmpty()) sb.append("\n").append(note)
         return sb.toString()
+    }
+
+    /**
+     * GUNESLE KALIBRE ET: bilinen konumda (harita koordinati) alinan >=4 Gunes olcumunden sabit egim sapmasini cozer,
+     * TiltCalibration'a ekler (gunduz + gece icin gecerli) ve olcumleri temizler.
+     */
+    private fun onSunCalibratePressed() {
+        val usable = sunSightings.filter { it.upCam != null && it.vCam != null && it.rotDeg >= 0 }
+        val rot = usable.groupBy { it.rotDeg }.maxByOrNull { it.value.size }?.key
+        val set = if (rot == null) emptyList() else usable.filter { it.rotDeg == rot }
+        if (set.size < 4 || rot == null) {
+            Toast.makeText(this, "Once GUNDUZ modunda, konumunuzu BILDIGINIZ bir yerde en az 4 Gunes olcumu alin (sabah-ogle-aksam, telefonu biraz dondurerek).", Toast.LENGTH_LONG).show()
+            return
+        }
+        val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
+        val latInput = EditText(this).apply { hint = "Enlem (ornek 41.0082)"; setText(prefs.getString("cal_lat", "")) }
+        val lonInput = EditText(this).apply { hint = "Boylam (ornek 28.9784)"; setText(prefs.getString("cal_lon", "")) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0); addView(latInput); addView(lonInput) }
+        AlertDialog.Builder(this)
+            .setTitle("Olcumlerin alindigi GERCEK konum")
+            .setMessage("${set.size} Gunes olcumu kullanilacak. Gercek enlem/boylami girin (ondalik derece, dogu +). Tum olcumler ayni yerden alinmis olmali.")
+            .setView(box)
+            .setNegativeButton("Iptal", null)
+            .setPositiveButton("Kalibre et") { _, _ ->
+                val lat = latInput.text.toString().replace(',', '.').toDoubleOrNull()
+                val lon = lonInput.text.toString().replace(',', '.').toDoubleOrNull()
+                if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+                    Toast.makeText(this, "Gecersiz enlem/boylam", Toast.LENGTH_SHORT).show(); return@setPositiveButton
+                }
+                prefs.edit().putString("cal_lat", latInput.text.toString()).putString("cal_lon", lonInput.text.toString()).apply()
+                val cal = SunSolver.calibrateAtSite(set, lat, lon)
+                if (cal == null) { Toast.makeText(this, "Kalibrasyon hesaplanamadi", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                if (cal.rmsDeg > 0.3 || cal.deltaDeg > 2.0) {
+                    resultTextView.text = String.format(Locale.US, "Kalibrasyon REDDEDILDI: artik %.2f°, sapma %.2f°. Girilen konum, saat ya da olcumler tutarsiz; eklenmedi.", cal.rmsDeg, cal.deltaDeg)
+                    return@setPositiveButton
+                }
+                tiltCalibration.addExternal(rot, cal.delta, set.size, cal.rmsDeg)
+                saveTiltCalibration()
+                sunSightings.clear(); saveSunSightings()
+                resultTextView.text = String.format(Locale.US,
+                    "GUNES KALIBRASYONU TAMAM\nEgim sapmasi %.2f° giderilecek (artik %.2f°, %d olcum).%s\nBundan sonraki gunduz ve gece olcumlerinde otomatik uygulanir. Yeni olcumlere basla.",
+                    cal.deltaDeg, cal.rmsDeg, set.size,
+                    if (cal.sigmaDeg > 0.3) "\nUYARI: Gunes yonleri/telefon durusu cesitli degildi; sapmanin bir kismi belirlenemedi. Farkli saatlerde ve telefonu yatayda biraz cevirerek tekrar edin." else "")
+            }
+            .show()
+    }
+
+    // Her Gunes olcumu SUN_BURST_N hizli kareden ortalanir (merkez ve egim gurultusu ~1/sqrt(N)).
+    private class SunFrame(val x: Double, val y: Double, val w: Int, val h: Int, val up: DoubleArray, val spread: Float?, val rot: Int, val epochMs: Long, val az: Float)
+    private val sunFrames = ArrayList<SunFrame>()
+    private var sunBurstActive = false
+    private var sunBurstAttempts = 0
+    private val SUN_BURST_N = 5
+
+    private fun startSunBurst() {
+        sunFrames.clear(); sunBurstAttempts = 0; sunBurstActive = true
+        resultTextView.text = "Gunes olcumu: $SUN_BURST_N kare cekiliyor, telefonu sabit tutun (0/$SUN_BURST_N)"
+        takePhotoForSelection()
     }
 
     private fun onSunFrame(
         det: SunDetection, w: Int, h: Int, up: DoubleArray?, spreadDeg: Float?, rotDeg: Int,
         epochMs: Long, compassAz: Float
     ) {
+        val frame = if (det.ok && up != null) SunFrame(det.x, det.y, w, h, up, spreadDeg, rotDeg, epochMs, compassAz) else null
+        sunBurstStep(frame, if (!det.ok) "Gunes olcumu basarisiz: ${det.reason}" else "Egim sensoru yetersiz; telefonu sabit tutup tekrar deneyin")
+    }
+
+    /** Bir kare bitti (basarili ya da degil): sonraki kareyi iste ya da olcumu sonlandir. */
+    private fun sunBurstStep(frame: SunFrame?, failReason: String) {
         setProcessingState(false)
+        if (!sunBurstActive) { resetCameraSession(); return }
+        sunBurstAttempts++
+        if (frame != null) sunFrames.add(frame)
+        if (sunFrames.size < SUN_BURST_N && sunBurstAttempts < SUN_BURST_N + 3) {
+            resultTextView.text = "Gunes olcumu: kare ${sunFrames.size}/$SUN_BURST_N - telefonu sabit tutun"
+            aimHandler.postDelayed({ if (!isDestroyed && sunBurstActive && dayMode) takePhotoForSelection() }, 250L)
+            return
+        }
+        sunBurstActive = false
         resetCameraSession()
-        if (!det.ok) { resultTextView.text = "Gunes olcumu basarisiz: ${det.reason}"; return }
-        if (up == null) { resultTextView.text = "Egim sensoru yetersiz; telefonu sabit tutup tekrar deneyin"; return }
+        if (sunFrames.isEmpty()) { resultTextView.text = failReason; return }
+        finalizeSunBurst()
+    }
+
+    private fun finalizeSunBurst() {
+        val rot0 = sunFrames[0].rot
+        val same = sunFrames.filter { it.rot == rot0 }
+        fun unit3(v: DoubleArray): DoubleArray { val n = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return doubleArrayOf(v[0] / n, v[1] / n, v[2] / n) }
+        fun angDeg(a: DoubleArray, b: DoubleArray) = Math.toDegrees(Math.acos((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).coerceIn(-1.0, 1.0)))
+        val med = unit3(DoubleArray(3) { k -> same.map { it.up[k] }.sorted()[same.size / 2] })
+        var good = same.filter { angDeg(unit3(it.up), med) < 0.5 }
+        if (good.isEmpty()) good = same
+        val n = good.size
+        val meanUp = unit3(DoubleArray(3) { k -> good.sumOf { unit3(it.up)[k] } / n })
+        val inter = Math.sqrt(good.sumOf { angDeg(unit3(it.up), meanUp).let { a -> a * a } } / n)
+        val meanSpread = good.map { (it.spread ?: 0.3f).toDouble() }.average()
+        val eff = Math.max(Math.max(meanSpread, inter) / Math.sqrt(Math.max(1.0, n * 0.6)), 0.01)
+        val epoch = good.map { it.epochMs }.average().toLong()
+        val f0 = good[0]
+        val extra = if (same.size < sunFrames.size) " (ekran donusu degisen kareler atildi)" else if (n < same.size) " (${same.size - n} oynak kare atildi)" else ""
+        addSunSighting(f0.w, f0.h, good.map { it.x }.average(), good.map { it.y }.average(), meanUp, eff.toFloat(), rot0, epoch, f0.az, n, extra)
+    }
+
+    private fun addSunSighting(
+        w: Int, h: Int, cxPx: Double, cyPx: Double, up: DoubleArray, spreadDeg: Float?, rotDeg: Int,
+        epochMs: Long, compassAz: Float, frames: Int, extraNote: String
+    ) {
         val fPx = (maxOf(w, h) / 2.0) / Math.tan(Math.toRadians(fovForSun() / 2.0))
-        val dx = det.x - (w - 1) / 2.0
-        val dy = det.y - (h - 1) / 2.0
+        val dx = cxPx - (w - 1) / 2.0
+        val dy = cyPx - (h - 1) / 2.0
         val vx = dx / fPx; val vy = dy / fPx
         val nrm = Math.sqrt(vx * vx + vy * vy + 1.0)
         val offDeg = Math.toDegrees(Math.atan(Math.hypot(dx, dy) / fPx))
@@ -728,12 +835,13 @@ class MainActivity : AppCompatActivity() {
             Math.sqrt(0.05 * 0.05 + r * r / tiltCalibration.frameCount(rotDeg))
         } else 0.3
         val spread = (spreadDeg ?: 0.3f).toDouble()
-        val sigma = Math.sqrt(sysSigma * sysSigma + spread * spread + (0.03 * offDeg) * (0.03 * offDeg) + 0.03 * 0.03)
-        val noiseSigma = Math.sqrt(spread * spread + (0.03 * offDeg) * (0.03 * offDeg) + 0.03 * 0.03)
+        val cen2 = Math.max(0.015 * 0.015, 0.03 * 0.03 / frames)
+        val sigma = Math.sqrt(sysSigma * sysSigma + spread * spread + (0.03 * offDeg) * (0.03 * offDeg) + cen2)
+        val noiseSigma = Math.sqrt(spread * spread + (0.03 * offDeg) * (0.03 * offDeg) + cen2)
         sunSightings.add(SunSighting(epochMs, zTrue, sigma, compassAz.toDouble(),
-            doubleArrayOf(upUsed[0], upUsed[1], upUsed[2]), doubleArrayOf(vx / nrm, vy / nrm, 1.0 / nrm), noiseSigma))
+            doubleArrayOf(upUsed[0], upUsed[1], upUsed[2]), doubleArrayOf(vx / nrm, vy / nrm, 1.0 / nrm), noiseSigma, rotDeg))
         saveSunSightings()
-        val note = (if (calibrated) "Sensor kalibreli." else "Sensor KALIBRE DEGIL (KALIBRE ET ile hata kucult).") +
+        val note = "$frames kare ortalandi$extraNote. " + (if (calibrated) "Sensor kalibreli." else "Sensor KALIBRE DEGIL: bilinen konumda 'GUNESLE KALIBRE ET' ile hata kucultun.") +
             (if (offDeg > 3.0) " Gunes ortada degildi (%.1f°): bir sonrakinde %s cevirip ortalayin.".format(offDeg, dirHint) else "")
         resultTextView.text = sunResultText(note)
         infoTextView.text = String.format(Locale.US, "Gunes: yukseklik %.2f° | merkezden %.1f° | belirsizlik ±%.2f° | titreme ±%.2f°", 90.0 - zApp, offDeg, sigma, spread)
@@ -839,6 +947,7 @@ class MainActivity : AppCompatActivity() {
         val localImageCapture = imageCapture
         if (localImageCapture == null) {
             Toast.makeText(this, "Kamera hazir degil", Toast.LENGTH_SHORT).show()
+            sunBurstActive = false
             return
         }
 
@@ -935,7 +1044,8 @@ class MainActivity : AppCompatActivity() {
                             Log.e(TAG, "Kamera fotografi hazirlama hatasi", e)
                             runOnUiThread {
                                 Toast.makeText(this@MainActivity, "Fotograf hazirlanamadi", Toast.LENGTH_SHORT).show()
-                                if (burstActive) burstFrameDone(null) else setProcessingState(false)
+                                if (sunBurstActive) sunBurstStep(null, "Fotograf hazirlanamadi")
+                                else if (burstActive) burstFrameDone(null) else setProcessingState(false)
                             }
                         } finally {
                             image.close()
@@ -947,7 +1057,8 @@ class MainActivity : AppCompatActivity() {
                     restoreAutoExposure()
                     Log.e(TAG, "Fotograf cekme hatasi", exc)
                     Toast.makeText(this@MainActivity, "Fotograf cekilemedi", Toast.LENGTH_SHORT).show()
-                    if (burstActive) burstFrameDone(null) else { setProcessingState(false); resetCameraSession() }
+                    if (sunBurstActive) sunBurstStep(null, "Fotograf cekilemedi")
+                    else if (burstActive) burstFrameDone(null) else { setProcessingState(false); resetCameraSession() }
                 }
             }
         )
@@ -1157,7 +1268,7 @@ class MainActivity : AppCompatActivity() {
 
     /** CEK / otomatik cekim girisi: seri mod aciksa 12 kare (4 yon), degilse tek kare. */
     private fun startCaptureSequence() {
-        if (dayMode) { burstActive = false; takePhotoForSelection(); return }
+        if (dayMode) { burstActive = false; if (!sunBurstActive) startSunBurst(); return }
         if (burstActive) { requestFinishBurst(); return }
         if (::burstSwitch.isInitialized && burstSwitch.isChecked && zenithLocator != null) {
             burstActive = true; burstWaiting = false; burstIndex = 0; burstFrames.clear()

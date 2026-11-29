@@ -34,6 +34,23 @@ class TiltCalibration {
         return true
     }
 
+    /**
+     * Dis kaynaktan (Gunes kalibrasyonu) bulunan EK sapmayi ekler. Mevcut kalibrasyon varsa ortalama [extra] kadar kayar,
+     * yoksa [count] karelik yeni bir giris olusur ([rmsDeg]: kalan artik).
+     */
+    fun addExternal(rotationDeg: Int, extra: DoubleArray, count: Int, rmsDeg: Double) {
+        val e = entries[rotationDeg]
+        val ex2 = extra[0] * extra[0] + extra[1] * extra[1] + extra[2] * extra[2]
+        if (e == null || e.n < 1) {
+            val r = Math.toRadians(rmsDeg)
+            entries[rotationDeg] = Entry(count, DoubleArray(3) { extra[it] * count }, count * (ex2 + r * r))
+            return
+        }
+        val dot = e.sum[0] * extra[0] + e.sum[1] * extra[1] + e.sum[2] * extra[2]
+        e.sumSq += 2 * dot + e.n * ex2
+        for (i in 0 until 3) e.sum[i] += e.n * extra[i]
+    }
+
     fun frameCount(rotationDeg: Int): Int = entries[rotationDeg]?.n ?: 0
     fun isCalibrated(rotationDeg: Int, minFrames: Int = 3): Boolean = frameCount(rotationDeg) >= minFrames
 

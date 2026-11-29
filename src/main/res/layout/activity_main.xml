@@ -104,6 +104,15 @@
             android:orientation="vertical"
             android:visibility="gone">
             <Button
+                android:id="@+id/sunCalButton"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:text="GUNESLE KALIBRE ET (bilinen konumda, 4+ olcum)"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="11sp" />
+            <Button
                 android:id="@+id/sunResetButton"
                 android:layout_width="match_parent"
                 android:layout_height="40dp"

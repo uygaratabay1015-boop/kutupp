@@ -8,8 +8,22 @@ data class SunSighting(
     /** Sabit egim sapmasini birlikte kestirmek icin: kamera cercevesinde (kalibrasyon sonrasi) olculen yukari vektoru ve Gunes yonu. */
     val upCam: DoubleArray? = null, val vCam: DoubleArray? = null,
     /** Sistematik sapma haric rastgele belirsizlik (derece). */
-    val noiseSigmaDeg: Double? = null
+    val noiseSigmaDeg: Double? = null,
+    /** Olcumun alindigi ekran donusu (0/90/180/270); bilinmiyorsa -1. Kalibrasyon ayni donusle eslesmeli. */
+    val rotDeg: Int = -1
 )
+
+/** Bilinen konumda Gunesle bulunan sabit egim sapmasi (kamera cercevesinde, birim vektor farki). */
+class SunBiasCal(
+    val delta: DoubleArray,
+    /** Kalan belirsizlik (derece, 3 bilesenin kok-kare toplami): buyukse yonler yetersizdi. */
+    val sigmaDeg: Double,
+    /** Duzeltme sonrasi olcum artiklarinin RMS'i (derece). */
+    val rmsDeg: Double,
+    val n: Int
+) { val deltaDeg: Double get() = Math.toDegrees(sqrt(delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2])) }
+
+class NextBest(val epochMs: Long, val expectedKm: Double)
 
 data class SunFix(
     val latDeg: Double, val lonDeg: Double, val errorKm68: Double, val rmsResidualDeg: Double,
@@ -133,6 +147,76 @@ object SunSolver {
         val lon = ((p[1] + 540.0) % 360.0) - 180.0
         val bias = Math.toDegrees(sqrt(p[2] * p[2] + p[3] * p[3] + p[4] * p[4]))
         return SunFix(p[0], lon, err, sqrt(r0.take(n).sumOf { it * it } / n), base.ambiguous, base.altLatDeg, base.altLonDeg, n, bias)
+    }
+
+    /**
+     * KONUM BILINIRKEN (harita koordinati) Gunes olcumlerinden sabit egim sapmasini cozer (3 bilesen, zayif on bilgi).
+     * Konum sabit oldugu icin sapma, solveWithBias'a gore cok daha iyi ayrisir. Sonuc TiltCalibration'a eklenir
+     * ve hem gunduz hem gece olcumlerinde kullanilir. En az 4 olcum (sabah/ogle/aksam, telefonu biraz dondurerek) gerekir.
+     */
+    fun calibrateAtSite(sightings: List<SunSighting>, latDeg: Double, lonDeg: Double, priorDeg: Double = 0.5): SunBiasCal? {
+        val s = sightings.filter { it.upCam != null && it.vCam != null }
+        if (s.size < 4) return null
+        val n = s.size
+        val ps = s.map { SunEphemeris.position(it.epochMs) }
+        val zt = DoubleArray(n) { SunEphemeris.zenithDistanceDeg(latDeg, lonDeg, ps[it]) }
+        val prior = Math.toRadians(priorDeg)
+        fun resid(d: DoubleArray): DoubleArray {
+            val r = DoubleArray(n + 3)
+            for (i in 0 until n) {
+                val sg = max(s[i].noiseSigmaDeg ?: s[i].sigmaDeg, 0.03)
+                r[i] = (zt[i] - zTrueFromBias(s[i], d)) / sg
+            }
+            for (k in 0 until 3) r[n + k] = d[k] / prior
+            return r
+        }
+        var p = DoubleArray(3)
+        var r0 = resid(p); var c = r0.sumOf { it * it }; var lam = 1e-3
+        var jtjLast = Array(3) { DoubleArray(3) }
+        repeat(60) {
+            val jac = Array(n + 3) { DoubleArray(3) }
+            for (k in 0 until 3) {
+                val q = p.copyOf(); q[k] += 1e-6
+                val rq = resid(q)
+                for (i in 0 until n + 3) jac[i][k] = (rq[i] - r0[i]) / 1e-6
+            }
+            val jtj = Array(3) { a -> DoubleArray(3) { b -> (0 until n + 3).sumOf { jac[it][a] * jac[it][b] } } }
+            jtjLast = jtj
+            val g = DoubleArray(3) { a -> (0 until n + 3).sumOf { jac[it][a] * r0[it] } }
+            val aug = Array(3) { a -> DoubleArray(3) { b -> jtj[a][b] + if (a == b) lam * jtj[a][a] else 0.0 } }
+            val step = solveLinear(aug, DoubleArray(3) { -g[it] }) ?: return@repeat
+            val q = DoubleArray(3) { p[it] + step[it] }
+            val rq = resid(q); val cq = rq.sumOf { it * it }
+            if (cq < c) { p = q; r0 = rq; c = cq; lam = max(lam / 3, 1e-9) } else lam *= 4
+        }
+        var tr = 0.0
+        for (k in 0 until 3) {
+            val col = solveLinear(jtjLast, DoubleArray(3) { if (it == k) 1.0 else 0.0 }) ?: return null
+            tr += col[k]
+        }
+        // artiklar (derece): sigma ile carpilmis halden geri
+        var ss = 0.0
+        for (i in 0 until n) { val sg = max(s[i].noiseSigmaDeg ?: s[i].sigmaDeg, 0.03); ss += (r0[i] * sg).pow(2) }
+        return SunBiasCal(p, Math.toDegrees(sqrt(tr)), sqrt(ss / n), n)
+    }
+
+    /** Sonraki Gunes olcumu icin en iyi zaman: mevcut olcumlere eklenince beklenen hatayi en aza indiren (10 dk - 6 sa). */
+    fun bestNextTime(sightings: List<SunSighting>, fix: SunFix, nowMs: Long): NextBest? {
+        if (sightings.isEmpty()) return null
+        val sg = sightings.last().sigmaDeg
+        var best: NextBest? = null
+        var t = nowMs + 10 * 60_000L
+        while (t <= nowMs + 6 * 3_600_000L) {
+            val alt = 90.0 - SunEphemeris.zenithDistanceDeg(fix.latDeg, fix.lonDeg, SunEphemeris.position(t))
+            if (alt in 12.0..80.0) {
+                val hyp = sightings + SunSighting(t, 0.0, sg)
+                val cov = covariance(fix.latDeg, fix.lonDeg, hyp.map { SunEphemeris.position(it.epochMs) }, hyp)
+                val km = sqrt(max(0.0, cov[0] + cov[3] * cos(fix.latDeg * D2R).pow(2))) * 111.195
+                if (best == null || km < best.expectedKm) best = NextBest(t, km)
+            }
+            t += 10 * 60_000L
+        }
+        return best
     }
 
     private fun refine(lat0: Double, lon0: Double, ps: List<SunPosition>, s: List<SunSighting>): Cand {

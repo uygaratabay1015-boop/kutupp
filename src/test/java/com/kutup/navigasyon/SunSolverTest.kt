@@ -92,8 +92,8 @@ class SunSolverTest {
     private fun nrm(a: DoubleArray): DoubleArray { val n = Math.sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]); return doubleArrayOf(a[0]/n, a[1]/n, a[2]/n) }
 
     /** Gunes ortada olacak sekilde kamera kur; sabit egim sapmasi (derece) ve gurultu ekle. */
-    private fun biasSightings(lat: Double, lon: Double, hours: List<Int>, biasDeg: Double, noise: Double, rng: Random, offDeg: Double = 1.0): List<SunSighting> {
-        val bd = doubleArrayOf(rng.nextGaussian(), rng.nextGaussian(), rng.nextGaussian()).let { nrm(it) }.map { it * Math.toRadians(biasDeg) }.toDoubleArray()
+    private fun biasSightings(lat: Double, lon: Double, hours: List<Int>, biasDeg: Double, noise: Double, rng: Random, offDeg: Double = 1.0, biasVec: DoubleArray? = null): List<SunSighting> {
+        val bd = biasVec ?: doubleArrayOf(rng.nextGaussian(), rng.nextGaussian(), rng.nextGaussian()).let { nrm(it) }.map { it * Math.toRadians(biasDeg) }.toDoubleArray()
         return hours.map { h ->
             val t = ms(2010, 3, 3, h)
             val p = SunEphemeris.position(t)
@@ -126,6 +126,60 @@ class SunSolverTest {
         plain.sort(); withBias.sort()
         println("BIAS 0.25 deg: duz medyan %.1f km p90 %.1f | sapma kestirimli medyan %.1f km p90 %.1f (n=%d)".format(plain[plain.size/2], plain[(plain.size*0.9).toInt()], withBias[withBias.size/2], withBias[(withBias.size*0.9).toInt()], withBias.size))
         assertTrue(withBias.isNotEmpty())
+    }
+
+    /** Sapmayi vektorle gider: kamera cercevesinde up' = unit(up - delta), zenit uzakligi yeniden hesaplanir. */
+    private fun corrected(s: SunSighting, d: DoubleArray): SunSighting {
+        val u = nrm(doubleArrayOf(s.upCam!![0] - d[0], s.upCam[1] - d[1], s.upCam[2] - d[2])); val v = s.vCam!!
+        val z = Math.toDegrees(Math.acos((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]).coerceIn(-1.0, 1.0)))
+        return SunSighting(s.epochMs, SunEphemeris.trueZenithDistanceDeg(z), s.sigmaDeg, null, u, v, s.noiseSigmaDeg)
+    }
+
+    @Test fun siteCalibrationRemovesBias() {
+        // Istanbul'da kalibre et, baska yerde kullan (sapma kamera cercevesinde sabit)
+        val before = ArrayList<Double>(); val after = ArrayList<Double>(); val recovered = ArrayList<Double>()
+        for (seed in 1L..25L) {
+            val rng = Random(seed * 17)
+            val bd = nrm(doubleArrayOf(rng.nextGaussian(), rng.nextGaussian(), rng.nextGaussian())).map { it * Math.toRadians(0.25) }.toDoubleArray()
+            val calSet = biasSightings(41.0, 29.0, listOf(6, 8, 10, 12, 14), 0.25, 0.02, rng, biasVec = bd)
+            val cal = SunSolver.calibrateAtSite(calSet, 41.0, 29.0) ?: continue
+            recovered.add(Math.toDegrees(Math.sqrt((0..2).sumOf { (cal.delta[it] - bd[it]).let { x -> x * x } })))
+            val use = biasSightings(51.84, -2.81, listOf(8, 10, 12, 14, 16), 0.25, 0.02, rng, biasVec = bd)
+            val a = SunSolver.solve(use.map { SunSighting(it.epochMs, it.zenithDeg, 0.05) })
+            val b = SunSolver.solve(use.map { corrected(it, cal.delta).let { c -> SunSighting(c.epochMs, c.zenithDeg, 0.05) } })
+            if (a != null) before.add(ZenithFix.greatCircleKm(51.84, -2.81, a.latDeg, a.lonDeg))
+            if (b != null) after.add(ZenithFix.greatCircleKm(51.84, -2.81, b.latDeg, b.lonDeg))
+        }
+        before.sort(); after.sort(); recovered.sort()
+        println("KALIBRASYON: sapma kestirim hatasi medyan %.3f deg | kullanimda hata once medyan %.1f km, sonra %.1f km (n=%d)".format(recovered[recovered.size / 2], before[before.size / 2], after[after.size / 2], after.size))
+        assertTrue("kalibrasyon iyilestirmedi", after[after.size / 2] < before[before.size / 2])
+    }
+
+    @Test fun tiltCalibrationExternalShift() {
+        val c = TiltCalibration()
+        val d = doubleArrayOf(0.002, -0.003, 0.001)
+        c.addExternal(0, d, 4, 0.02)
+        assertTrue(c.isCalibrated(0))
+        val up = nrm(doubleArrayOf(0.1, 0.2, 0.97))
+        val fixed = c.correct(0, up)
+        val exp = nrm(doubleArrayOf(up[0] - d[0], up[1] - d[1], up[2] - d[2]))
+        for (i in 0..2) assertEquals(exp[i], fixed[i], 1e-9)
+        val d2 = doubleArrayOf(0.001, 0.0, 0.0)
+        c.addExternal(0, d2, 4, 0.02)
+        val f2 = c.correct(0, up)
+        val exp2 = nrm(doubleArrayOf(up[0] - d[0] - d2[0], up[1] - d[1] - d2[1], up[2] - d[2] - d2[2]))
+        for (i in 0..2) assertEquals(exp2[i], f2[i], 1e-9)
+    }
+
+    @Test fun bestNextTimeImprovesGeometry() {
+        val lat = 41.0; val lon = 29.0
+        val s = listOf(8, 9).map { h -> val t = ms(2010, 3, 3, h); SunSighting(t, SunEphemeris.zenithDistanceDeg(lat, lon, SunEphemeris.position(t)), 0.05) }
+        val fix = SunSolver.solve(s)!!
+        val now = ms(2010, 3, 3, 9, 15)
+        val nb = SunSolver.bestNextTime(s, fix, now)!!
+        println("sonraki en iyi: +%d dk, beklenen %.1f km (simdi %.1f km)".format((nb.epochMs - now) / 60000L, nb.expectedKm, fix.errorKm68))
+        assertTrue(nb.epochMs > now)
+        assertTrue(nb.expectedKm < fix.errorKm68)
     }
 
     @Test fun detectsSunCentroid() {

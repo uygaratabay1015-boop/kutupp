@@ -272,3 +272,10 @@ Lens distorsiyonu modellenmez; FOV kamera metadatasindan alinir (+-%7 tolere edi
   Sentetik testte k1=-0,04 icin kestirim -0,040±0,001, aci hatasi 0,01-0,45° -> 0,001-0,003°.
 - Seri cekim 12 kare; cozum arka planda; titreyen kareler sayilmaz.
 - Otomatik tarih/saat kapaliysa uyari verilir (1 sn ~ 0,35 km).
+
+## Gunduz modu: Gunes kalibrasyonu ve ortalama
+- Her Gunes olcumu 5 hizli kareden ortalanir (merkez ve egim gurultusu azalir).
+- "GUNESLE KALIBRE ET" (Gelismis ayarlar): konumu bildiginiz yerde >=4 Gunes olcumunden sabit egim sapmasi cozulur,
+  TiltCalibration'a eklenir ve gunduz + gece olcumlerinde kullanilir. Simulasyonda 0.25 derece sapmada kullanim hatasi
+  medyan ~18 km -> ~3 km; gercek telefonda dogrulanmadi.
+- Uygulama, mevcut olcumlere gore en iyi sonraki olcum saatini onerir.
