@@ -285,3 +285,12 @@ Gelismis ayarlarda "UFUK KULLAN": gunduz Gunes olcumunde karedeki deniz/duz araz
 dikey yon ivmeolcersiz hesaplanir (ufuk cokusu goz yuksekligiyle duzeltilir). Ufuk karede net, duz olmali; dag/engebe ya da
 sensorle >3 derece uyusmazlik varsa otomatik atlanir ve sensore donulur. Simulasyon: ~0.02 derece (~2-3 km) zenit hatasi
 (%0.2 odak hatasiyla); gercek ufuk (sis, dalga, kavis) ve lens bozulmasi dogrulanmadi.
+
+## Kamera merkezi ve birlesik sonuc
+- Plaka cozucu artik piksel indeksi merkez kabulunu kullaniyor ((w-1)/2; yildiz dedektoruyle ayni). Onceki w/2 kabulu
+  kalibrasyonsuz cekimde ~0.7 piksellik sabit kayma (~1-1.5 km) demekti.
+- Kamera LENS_INTRINSIC_CALIBRATION bildirirse optik merkez kaymasi yildiz ve Gunes olcumlerinde duzeltilir, gorus acisi fx'ten
+  alinir. Simulasyon: 25x18 px kaymada duzeltmesiz medyan 53 km, duzeltmeli 1.6 km. Cerceve tanimi degistigi icin eski sensor
+  kalibrasyonu bir kez sifirlanir. Gercek telefonlarda bildirilen degerler dogrulanmadi.
+- Ayni yerden alinan gece/gunduz sonuclari hata agirlikli birlestirilir ("BIRLESIK" satiri); tutarsiz sonuc disarida kalir.
+- Yildiz kirilmasi da barometre basinciyla olceklenir; Gunes konumu Yer Zamani (TT) ile hesaplanir.

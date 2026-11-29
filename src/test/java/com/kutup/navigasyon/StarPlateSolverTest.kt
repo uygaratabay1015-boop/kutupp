@@ -38,8 +38,8 @@ class StarPlateSolverTest {
             val au = cam[0] / cam[2]; val bu = cam[1] / cam[2]
             var ad = au; var bd = bu
             if (k1 != 0.0) repeat(30) { val sc = 1.0 + k1 * (ad * ad + bd * bd); ad = au / sc; bd = bu / sc }
-            val x = w / 2.0 + f * ad + rng.nextGaussian() * noisePx
-            val y = h / 2.0 + f * bd + rng.nextGaussian() * noisePx
+            val x = (w - 1) / 2.0 + f * ad + rng.nextGaussian() * noisePx
+            val y = (h - 1) / 2.0 + f * bd + rng.nextGaussian() * noisePx
             if (x < 0 || y < 0 || x >= w || y >= h) continue
             out.add(Star(x.toFloat(), y.toFloat(), (10.0.pow(-0.4 * catalog.mag[i])).toFloat()))
         }
@@ -266,5 +266,46 @@ class StarPlateSolverTest {
             println("  %-10s | %s".format(name, cols.joinToString(" | ")))
         }
         println("  TUMU       | " + all.joinToString(" | ") { val l = it.sorted(); "%6.1f km (p90 %.1f)".format(l[l.size / 2], l[(l.size * 0.9).toInt()]) })
+    }
+
+    /** Optik merkez kaymasi (ana nokta) duzeltilmezse kamera cercevesinde sabit hata; kaydirma ile gider. */
+    @Test fun principalPointCorrection() {
+        val rng = Random(99)
+        val locator = ZenithLocator(solver)
+        fun cross(a: DoubleArray, b: DoubleArray) = doubleArrayOf(a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+        fun unit(a: DoubleArray): DoubleArray { val n = sqrt(a.sumOf { it * it }); return DoubleArray(3) { a[it] / n } }
+        val off = doubleArrayOf(25.0, -18.0)
+        val raw = ArrayList<Double>(); val fixed = ArrayList<Double>()
+        for (trial in 0 until 10) {
+            val lat = 41.0; val lon = 29.0
+            val day0 = 1_795_000_000_000L + (rng.nextDouble() * 365 * 86400e3).toLong()
+            val epoch = day0 - day0 % 86_400_000L + ((23.0 - lon / 15.0) * 3_600_000.0).toLong()
+            val pitch = 60.0; val roll = 1.0; val az = rng.nextDouble() * 2 * PI
+            val jd = ZenithFix.julianDateUtc(epoch)
+            val lst = Math.toRadians(lon) + ZenithFix.greenwichApparentSiderealTime(jd)
+            val la = Math.toRadians(lat)
+            val east = doubleArrayOf(-sin(lst), cos(lst), 0.0)
+            val north = doubleArrayOf(-sin(la) * cos(lst), -sin(la) * sin(lst), cos(la))
+            val upW = doubleArrayOf(cos(la) * cos(lst), cos(la) * sin(lst), sin(la))
+            val p = Math.toRadians(pitch); val rr = Math.toRadians(roll)
+            val b = DoubleArray(3) { cos(p) * (sin(az) * east[it] + cos(az) * north[it]) + sin(p) * upW[it] }
+            val w = unit(DoubleArray(3) { (upW[it] - sin(p) * b[it]) / cos(p) })
+            val q = cross(b, w)
+            val x = DoubleArray(3) { -sin(rr) * w[it] + cos(rr) * q[it] }
+            val y = DoubleArray(3) { -cos(rr) * w[it] - sin(rr) * q[it] }
+            val pn = ZenithFix.precessionNutationMatrix(jd)
+            fun toIcrs(v: DoubleArray) = DoubleArray(3) { i -> pn[0][i] * v[0] + pn[1][i] * v[1] + pn[2][i] * v[2] }
+            val xi = toIcrs(x); val yi = toIcrs(y); val zi = toIcrs(b)
+            val r = Array(3) { i -> doubleArrayOf(xi[i], yi[i], zi[i]) }
+            // gercek kamera: optik merkez goruntu merkezinden 'off' kadar kayik
+            val stars = synth(rng, r, 66.0, 4000, 3000, 4.6f, 0.3, 0.2, 5).map { Star((it.x + off[0]).toFloat(), (it.y + off[1]).toFloat(), it.brightness) }
+            for ((list, st) in listOf(raw to stars, fixed to OpticalCenter.shiftStars(stars, off))) {
+                val out = locator.locate(st, 4000, 3000, 66.0, pitch, roll, epoch, 0.05, 1.0, maxSolveMillis = 5000)
+                if (out.ok) list.add(ZenithFix.greatCircleKm(lat, lon, out.latitudeDeg, out.longitudeDeg))
+            }
+        }
+        raw.sort(); fixed.sort()
+        println("OPTIK MERKEZ (25,-18 px): duzeltmesiz medyan %.1f km, duzeltmeli medyan %.1f km".format(raw[raw.size / 2], fixed[fixed.size / 2]))
+        assertTrue(fixed[fixed.size / 2] < raw[raw.size / 2] / 3)
     }
 }

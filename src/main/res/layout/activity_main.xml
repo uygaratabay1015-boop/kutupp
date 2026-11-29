@@ -133,7 +133,7 @@
                 android:id="@+id/sunResetButton"
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
-                android:text="GUNES OLCUMLERINI SIFIRLA"
+                android:text="OLCUMLERI SIFIRLA (Gunes + birlesik sonuc; yer degistirince)"
                 android:textColor="@color/white"
                 android:textStyle="bold"
                 android:background="@drawable/button_background"

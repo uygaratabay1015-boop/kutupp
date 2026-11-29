@@ -11,7 +11,8 @@ object SunEphemeris {
 
     fun position(epochMillis: Long): SunPosition {
         val jd = ZenithFix.julianDateUtc(epochMillis)
-        val t = (jd - 2451545.0) / 36525.0
+        // Gunes teorisi Yer Zamani (TT) ister: TT - UTC ~ 69.2 s (2026). Yildiz zamani UT ile kalir.
+        val t = (jd + 69.2 / 86400.0 - 2451545.0) / 36525.0
         val l0 = 280.46646 + 36000.76983 * t + 0.0003032 * t * t
         val m = (357.52911 + 35999.05029 * t - 0.0001537 * t * t) * D2R
         val c = (1.914602 - 0.004817 * t - 0.000014 * t * t) * sin(m) +

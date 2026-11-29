@@ -74,8 +74,8 @@ object HorizonDetector {
 /** Ufuk dogrusundan kamera cercevesinde "yukari" (ufuk duzleminin normali) ve ufuk cokusu. */
 object HorizonGeometry {
     /** Kamera cercevesi: x sag, y asagi, z ileri. fPx: odak uzakligi (piksel). */
-    fun upFromHorizon(line: HorizonLine, w: Int, h: Int, fPx: Double): DoubleArray? {
-        val cx = (w - 1) / 2.0; val cy = (h - 1) / 2.0
+    fun upFromHorizon(line: HorizonLine, w: Int, h: Int, fPx: Double, ppx: Double = 0.0, ppy: Double = 0.0): DoubleArray? {
+        val cx = (w - 1) / 2.0 + ppx; val cy = (h - 1) / 2.0 + ppy
         fun ray(x: Double): DoubleArray { val y = line.a * x + line.b; return doubleArrayOf((x - cx) / fPx, (y - cy) / fPx, 1.0) }
         val r1 = ray(w * 0.1); val r2 = ray(w * 0.9)
         val n = doubleArrayOf(r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0])

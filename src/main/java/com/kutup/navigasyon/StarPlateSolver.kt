@@ -296,7 +296,7 @@ class StarPlateSolver(
         if (stars.size < 5 || widthPx < 16 || heightPx < 16) return null
         val sorted = stars.sortedByDescending { it.brightness }.take(40)
         val obs = sorted.map { Obs(it.x.toDouble(), it.y.toDouble()) }
-        val cx = widthPx / 2.0; val cy = heightPx / 2.0
+        val cx = (widthPx - 1) / 2.0; val cy = (heightPx - 1) / 2.0   // piksel indeksi merkez kabulu (StarDetector ile ayni)
         val longPx = max(widthPx, heightPx).toDouble()
         val f0 = (longPx / 2.0) / tan(Math.toRadians(longSideFovDegGuess) / 2.0)
 
@@ -366,7 +366,7 @@ class StarPlateSolver(
         epochMillis: Long? = null
     ): PlateSolution {
         val beta = epochMillis?.let { earthVelocityOverC(it) }
-        val cx = widthPx / 2.0; val cy = heightPx / 2.0
+        val cx = (widthPx - 1) / 2.0; val cy = (heightPx - 1) / 2.0   // piksel indeksi merkez kabulu (StarDetector ile ayni)
         val f = (max(widthPx, heightPx) / 2.0) / tan(Math.toRadians(plate.longSideFovDeg) / 2.0)
         val obs = stars.sortedByDescending { it.brightness }.take(40).map { Obs(it.x.toDouble(), it.y.toDouble()) }
         val un = sqrt(upCam[0] * upCam[0] + upCam[1] * upCam[1] + upCam[2] * upCam[2])
@@ -385,7 +385,7 @@ class StarPlateSolver(
                 val sinAlt = (v[0] * z[0] + v[1] * z[1] + v[2] * z[2]).coerceIn(-1.0, 1.0)
                 val altDeg = Math.toDegrees(kotlin.math.asin(sinAlt))
                 if (altDeg < 8.0) continue
-                val rho = Math.toRadians(1.02 / tan(Math.toRadians(altDeg + 10.3 / (altDeg + 5.11))) / 60.0)
+                val rho = Math.toRadians(1.02 / tan(Math.toRadians(altDeg + 10.3 / (altDeg + 5.11))) / 60.0 * (SunEphemeris.pressureHpa / 1010.0))
                 val tx = z[0] - sinAlt * v[0]; val ty = z[1] - sinAlt * v[1]; val tz = z[2] - sinAlt * v[2]
                 val tn = sqrt(tx * tx + ty * ty + tz * tz)
                 if (tn < 1e-9) continue

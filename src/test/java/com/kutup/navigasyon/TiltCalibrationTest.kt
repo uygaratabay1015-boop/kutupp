@@ -58,8 +58,8 @@ class TiltCalibrationTest {
             }
             val cam = DoubleArray(3) { k -> r[0][k] * v[0] + r[1][k] * v[1] + r[2][k] * v[2] }
             if (cam[2] <= 0.05) continue
-            val x = w / 2.0 + f * cam[0] / cam[2] + rng.nextGaussian() * 0.7
-            val y = h / 2.0 + f * cam[1] / cam[2] + rng.nextGaussian() * 0.7
+            val x = (w - 1) / 2.0 + f * cam[0] / cam[2] + rng.nextGaussian() * 0.7
+            val y = (h - 1) / 2.0 + f * cam[1] / cam[2] + rng.nextGaussian() * 0.7
             if (x < 0 || y < 0 || x >= w || y >= h) continue
             out.add(Star(x.toFloat(), y.toFloat(), 10.0.pow(-0.4 * catalog.mag[i]).toFloat()))
         }

@@ -154,6 +154,9 @@ class MainActivity : AppCompatActivity() {
     private var selectedTiltSpreadDeg: Float? = null
     private var selectedDisplayRotationDeg: Int = 0
     private var selectedUpMeasured: DoubleArray? = null
+    /** Optik merkezin goruntu merkezinden kaymasi (bitmap pikseli); kamera bildirmiyorsa null. */
+    private var selectedPpOffset: DoubleArray? = null
+    private var intrinsics: OpticalCenter.Intrinsics? = null
     private var tiltCalibration = TiltCalibration()
     private lateinit var calibrateButton: Button
     private lateinit var autoShutterSwitch: SwitchCompat
@@ -330,8 +333,9 @@ class MainActivity : AppCompatActivity() {
         }
         sunResetButton.setOnClickListener {
             sunSightings.clear(); saveSunSightings()
+            fixHistory.clear(); getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().remove("fix_hist").apply()
             if (dayMode) resultTextView.text = "Gunes olcumleri silindi. Yeni olcum icin KONUMU BUL'a basin."
-            Toast.makeText(this, "Gunes olcumleri sifirlandi", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Gunes olcumleri ve birlesik sonuc sifirlandi", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.sunCalButton).setOnClickListener { onSunCalibratePressed() }
         findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.horizonSwitch).apply {
@@ -340,6 +344,7 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on -> useHorizon = on; getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putBoolean("use_horizon", on).apply() }
         }
         loadSunSightings()
+        fixHistory = FixCombiner.deserialize(getSharedPreferences("kutup_prefs", MODE_PRIVATE).getString("fix_hist", null))
         showHowToShootOnce()
         controlPanel = findViewById(R.id.controlPanel)
         togglePanelButton = findViewById(R.id.togglePanelButton)
@@ -587,6 +592,43 @@ class MainActivity : AppCompatActivity() {
         aimHandler.postDelayed({ if (!isDestroyed && !burstActive && !sunBurstActive) startCamera() }, 400L)
     }
 
+    /** Camera2 icsel kalibrasyonu: optik merkez kaymasi ve fx'ten gercek gorus acisi (destekleyen telefonlarda). */
+    private fun readIntrinsics(c2: Camera2CameraInfo) {
+        try {
+            val intr = c2.getCameraCharacteristic(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)
+            val active = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            val pre = if (android.os.Build.VERSION.SDK_INT >= 28) c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE) else null
+            if (active != null) {
+                intrinsics = OpticalCenter.fromCamera2(intr, pre?.left ?: 0, pre?.top ?: 0, active.left, active.top, active.width(), active.height(), pre != null)
+            }
+            intrinsics?.let {
+                if (Math.abs(it.longSideFovDeg - horizontalFov) <= 0.15 * horizontalFov) {
+                    horizontalFov = it.longSideFovDeg.toFloat(); aimGuide.setFov(horizontalFov)
+                }
+                Log.i(TAG, "Optik merkez kaymasi: %.1f, %.1f px (aktif dizi), FOV %.2f".format(it.dxActive, it.dyActive, it.longSideFovDeg))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Icsel kalibrasyon okunamadi", e)
+        }
+        migrateCameraFrame()
+    }
+
+    /**
+     * Kamera cercevesi tanimi degisti (yarim piksel merkez duzeltmesi + optik merkez). Eski kalibrasyonlar bu cerceveye
+     * gore yanlis olur; bir kez sifirlanir ve kullaniciya soylenir.
+     */
+    private fun migrateCameraFrame() {
+        val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
+        if (prefs.getInt("cam_frame_v", 1) >= 2) return
+        val hadCal = !prefs.getString("tilt_cal", null).isNullOrBlank()
+        prefs.edit().putInt("cam_frame_v", 2).apply()
+        if (hadCal) {
+            tiltCalibration.clear(); saveTiltCalibration()
+            sunSightings.clear(); saveSunSightings()
+            Toast.makeText(this, "Kamera merkezi duzeltmesi eklendi: eski sensor kalibrasyonu sifirlandi, lutfen yeniden kalibre edin.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun updateVerticalFovFromCamera(cam: Camera?) {
         if (cam == null) return
         try {
@@ -605,6 +647,7 @@ class MainActivity : AppCompatActivity() {
                 horizontalFov = Math.toDegrees(hFovRad).toFloat().coerceIn(35f, 120f)
                 aimGuide.setFov(horizontalFov)
             }
+            readIntrinsics(c2)
         } catch (e: Exception) {
             Log.w(TAG, "Kamera FOV metadata okunamadi, varsayilan 60 derece kullaniliyor", e)
         }
@@ -701,6 +744,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ birlesik sonuc (ayni yerden bagimsiz sonuclar)
+    private var fixHistory: MutableList<FixRecord> = ArrayList()
+
+    /** Sonucu gecmise ekler ve birlesik satiri dondurur. Gunes sonucu her yeni olcumde yeniden hesaplandigi icin tek kayit tutulur. */
+    private fun recordFix(lat: Double, lon: Double, err68: Double, kind: String): String {
+        if (kind == "gunes") fixHistory.removeAll { it.kind == "gunes" }
+        val now = System.currentTimeMillis()
+        fixHistory.removeAll { now - it.epochMs > 48L * 3600_000L }
+        fixHistory.add(FixRecord(now, lat, lon, err68, kind))
+        while (fixHistory.size > 40) fixHistory.removeAt(0)
+        getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putString("fix_hist", FixCombiner.serialize(fixHistory)).apply()
+        val c = FixCombiner.combine(fixHistory, now) ?: return ""
+        if (c.err68Km >= err68 * 0.95) return ""
+        return String.format(Locale.US, "\nBIRLESIK (ayni yerdeyseniz, %d sonuc: %s)\n%.4f°%s  %.4f°%s  ~%.0f km",
+            c.count, c.kinds.joinToString("+"), abs(c.latDeg), if (c.latDeg >= 0) "K" else "G", abs(c.lonDeg), if (c.lonDeg >= 0) "D" else "B", c.err68Km)
+    }
+
     private fun sunResultText(note: String): String {
         val n = sunSightings.size
         if (n < 2) return "Gunes olcumu $n/2 kaydedildi. $note\nIkinci olcumu en az ~20 dk, tercihen 1-3 saat sonra alin (Gunesin yonu degismeli)."
@@ -723,6 +783,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (note.isNotEmpty()) sb.append("\n").append(note)
+        if (!fix.ambiguous && n >= 3) sb.append(recordFix(fix.latDeg, fix.lonDeg, fix.errorKm68, "gunes"))
         return sb.toString()
     }
 
@@ -772,7 +833,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Her Gunes olcumu SUN_BURST_N hizli kareden ortalanir (merkez ve egim gurultusu ~1/sqrt(N)).
-    private class SunFrame(val x: Double, val y: Double, val w: Int, val h: Int, val up: DoubleArray, val spread: Float?, val rot: Int, val epochMs: Long, val az: Float, val horizon: HorizonLine? = null)
+    private class SunFrame(val x: Double, val y: Double, val w: Int, val h: Int, val up: DoubleArray, val spread: Float?, val rot: Int, val epochMs: Long, val az: Float, val horizon: HorizonLine? = null, val pp: DoubleArray? = null)
     private val sunFrames = ArrayList<SunFrame>()
     private var sunBurstActive = false
     private var sunBurstAttempts = 0
@@ -786,9 +847,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun onSunFrame(
         det: SunDetection, w: Int, h: Int, up: DoubleArray?, spreadDeg: Float?, rotDeg: Int,
-        epochMs: Long, compassAz: Float, horizon: HorizonLine? = null
+        epochMs: Long, compassAz: Float, horizon: HorizonLine? = null, pp: DoubleArray? = null
     ) {
-        val frame = if (det.ok && up != null) SunFrame(det.x, det.y, w, h, up, spreadDeg, rotDeg, epochMs, compassAz, horizon) else null
+        val frame = if (det.ok && up != null) SunFrame(det.x, det.y, w, h, up, spreadDeg, rotDeg, epochMs, compassAz, horizon, pp) else null
         sunBurstStep(frame, if (!det.ok) "Gunes olcumu basarisiz: ${det.reason}" else "Egim sensoru yetersiz; telefonu sabit tutup tekrar deneyin")
     }
 
@@ -829,14 +890,14 @@ class MainActivity : AppCompatActivity() {
         var hUp: DoubleArray? = null; var hLines = 0
         if (useHorizon) {
             val fp = sunFPx(f0.w, f0.h)
-            val ups = good.mapNotNull { fr -> fr.horizon?.let { HorizonGeometry.upFromHorizon(it, fr.w, fr.h, fp) } }
+            val ups = good.mapNotNull { fr -> fr.horizon?.let { HorizonGeometry.upFromHorizon(it, fr.w, fr.h, fp, fr.pp?.get(0) ?: 0.0, fr.pp?.get(1) ?: 0.0) } }
             hLines = ups.size
             if (ups.size >= Math.max(2, Math.ceil(0.6 * n).toInt())) {
                 val m = unit3(DoubleArray(3) { k -> ups.sumOf { unit3(it)[k] } / ups.size })
                 if (ups.all { angDeg(unit3(it), m) < 0.15 }) hUp = m
             }
         }
-        addSunSighting(f0.w, f0.h, good.map { it.x }.average(), good.map { it.y }.average(), meanUp, eff.toFloat(), rot0, epoch, f0.az, n, extra, hUp, hLines)
+        addSunSighting(f0.w, f0.h, good.map { it.x }.average() - (f0.pp?.get(0) ?: 0.0), good.map { it.y }.average() - (f0.pp?.get(1) ?: 0.0), meanUp, eff.toFloat(), rot0, epoch, f0.az, n, extra, hUp, hLines)
     }
 
     @Volatile private var useHorizon = false
@@ -943,8 +1004,9 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putString("cal_lat", latInput.text.toString()).putString("cal_lon", lonInput.text.toString()).apply()
                 setProcessingState(true)
                 val rot = selectedDisplayRotationDeg
+                val ppCal = selectedPpOffset
                 cameraExecutor.execute {
-                    val stars = starDetector.detectStars(bitmap)
+                    val stars = OpticalCenter.shiftStars(starDetector.detectStars(bitmap), ppCal)
                     val trueUp = locator.trueUpFromKnownSite(
                         stars, bitmap.width, bitmap.height, horizontalFov.toDouble(), lat, lon, epochMs
                     )
@@ -1063,12 +1125,13 @@ class MainActivity : AppCompatActivity() {
                         try {
                             val rawBitmap = imageToBitmap(image)
                             val bitmap = rotateBitmap(rawBitmap, image.imageInfo.rotationDegrees)
+                            val pp = intrinsics?.let { OpticalCenter.offsetInBitmap(it, image.imageInfo.rotationDegrees, bitmap.width, bitmap.height) }
                             if (dayCapture) {
                                 val bw = bitmap.width; val bh = bitmap.height
                                 val gray = SunDetector.toGray(bitmap)
                                 val det = SunDetector.detect(gray, bw, bh)
                                 val hLine = if (det.ok && useHorizon) HorizonDetector.detect(gray, bw, bh, det.x) else null
-                                runOnUiThread { onSunFrame(det, bw, bh, upMeasured, tiltSpread, captureRotationDeg, captureEpochMs, compass.getAzimuth(), hLine) }
+                                runOnUiThread { onSunFrame(det, bw, bh, upMeasured, tiltSpread, captureRotationDeg, captureEpochMs, compass.getAzimuth(), hLine, pp) }
                                 return@execute
                             }
                             runOnUiThread {
@@ -1083,7 +1146,8 @@ class MainActivity : AppCompatActivity() {
                                     tiltSpreadDeg = tiltSpread,
                                     captureEpochMs = captureEpochMs,
                                     displayRotationDeg = captureRotationDeg,
-                                    upMeasured = upMeasured
+                                    upMeasured = upMeasured,
+                                    ppOffset = pp
                                 )
                                 if (burstActive) {
                                     onBurstFrameCaptured()
@@ -1129,7 +1193,8 @@ class MainActivity : AppCompatActivity() {
         tiltSpreadDeg: Float? = null,
         captureEpochMs: Long? = null,
         displayRotationDeg: Int = 0,
-        upMeasured: DoubleArray? = null
+        upMeasured: DoubleArray? = null,
+        ppOffset: DoubleArray? = null
     ) {
         if (!burstActive) selectedBitmap?.recycle()
         selectedBitmap = bitmap
@@ -1142,6 +1207,7 @@ class MainActivity : AppCompatActivity() {
         selectedCaptureEpochMs = if (source == CaptureSource.CAMERA) captureEpochMs else null
         selectedDisplayRotationDeg = displayRotationDeg
         selectedUpMeasured = if (source == CaptureSource.CAMERA) upMeasured else null
+        selectedPpOffset = if (source == CaptureSource.CAMERA) ppOffset else null
         selectedCaptureDateTime = captureDateTime ?: nowMinutePrecision()
         if (source == CaptureSource.CAMERA) {
             selectedExifDateTime = null
@@ -1204,9 +1270,9 @@ class MainActivity : AppCompatActivity() {
 
     /** Tek kare zenit hesabi (arka is parcacigi). @return (sonuc, basarisizlik nedeni) */
     /** Karenin cekim anindaki olcumleri (arka plan hesabi sonraki kareden etkilenmesin). */
-    private class FrameMeta(val epochMs: Long?, val up: DoubleArray?, val rot: Int, val spread: Float?)
+    private class FrameMeta(val epochMs: Long?, val up: DoubleArray?, val rot: Int, val spread: Float?, val pp: DoubleArray? = null)
 
-    private fun currentMeta() = FrameMeta(selectedCaptureEpochMs, selectedUpMeasured, selectedDisplayRotationDeg, selectedTiltSpreadDeg)
+    private fun currentMeta() = FrameMeta(selectedCaptureEpochMs, selectedUpMeasured, selectedDisplayRotationDeg, selectedTiltSpreadDeg, selectedPpOffset)
 
     private fun computeZenith(
         bitmap: Bitmap,
@@ -1220,7 +1286,7 @@ class MainActivity : AppCompatActivity() {
             return Pair(null, "egim verisi yok (Pitch/Roll elle girin)")
         }
         return try {
-            val stars = starDetector.detectStars(bitmap)
+            val stars = OpticalCenter.shiftStars(starDetector.detectStars(bitmap), if (source == CaptureSource.CAMERA) meta.pp else null)
             val useExactTime = source == CaptureSource.CAMERA && dateModeToday.isChecked && meta.epochMs != null
             val epochMs = if (useExactTime) meta.epochMs!! else
                 observationDateTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -1284,7 +1350,7 @@ class MainActivity : AppCompatActivity() {
                 abs(out.latitudeDeg), if (out.latitudeDeg >= 0) "K" else "G",
                 abs(out.longitudeDeg), if (out.longitudeDeg >= 0) "D" else "B",
                 out.errorKm68, out.errorKm95
-            )
+            ) + (if (source == CaptureSource.CAMERA) recordFix(out.latitudeDeg, out.longitudeDeg, out.errorKm68, "gece") else "")
             infoTextView.text = String.format(
                 Locale.US,
                 "Zenit yontemi | Esleşen yildiz %d/%d (rms %.3f°) | Gorus acisi %.1f° | Kamera yuksekligi %.0f° | %s | Egim hatasi ±%.2f° | Saat hatasi ±%.0f sn",
@@ -1434,7 +1500,7 @@ class MainActivity : AppCompatActivity() {
             abs(res.latitudeDeg), if (res.latitudeDeg >= 0) "K" else "G",
             abs(res.longitudeDeg), if (res.longitudeDeg >= 0) "D" else "B",
             e68, e95
-        )
+        ) + recordFix(res.latitudeDeg, res.longitudeDeg, e68, "gece-seri")
         val swingNote = if (res.observable) {
             String.format(Locale.US, "yon dengesi %.2f, sensor sapmasi giderildi (~%.2f°)", res.azimuthBalance, res.offsetDeg)
         } else {
