@@ -12,7 +12,12 @@ data class SunSighting(
     /** Olcumun alindigi ekran donusu (0/90/180/270); bilinmiyorsa -1. Kalibrasyon ayni donusle eslesmeli. */
     val rotDeg: Int = -1,
     /** Hareket (running fix): bu olcumun yapildigi yerden REFERANS (son olcum) konumuna yer degistirme, km. */
-    val dNorthKm: Double = 0.0, val dEastKm: Double = 0.0
+    val dNorthKm: Double = 0.0, val dEastKm: Double = 0.0,
+    /**
+     * Yapay ufuk: olculen zenit uzakliginin kamera odak olcegi hatasina (eps, oransal) duyarliligi, derece/birim eps.
+     * Gunes-yansima acisi olceklenir: dz/deps ~ gorunen yukseklik (derece). 0: duyarsiz.
+     */
+    val scaleArmDeg: Double = 0.0
 )
 
 /** Bilinen konumda Gunesle bulunan sabit egim sapmasi (kamera cercevesinde, birim vektor farki). */
@@ -144,6 +149,53 @@ object SunSolver {
      * Konumla birlikte kamera cercevesindeki sabit egim sapmasini (3 bilesen, zayif on bilgiyle) kestirir.
      * Gunes farkli yonlerdeyken (sabah-aksam) sapma, zenit uzakliklarinda cos(azimut) deseni birakir; cozum onu ayirir.
      */
+    /**
+     * Yapay ufuk olcumleri icin: konumla birlikte SABIT odak olcegi hatasini (eps) kestirir.
+     * Model: z_olculen = z_gercek + eps * kol. Gunes farkli yuksekliklerde olculdukce eps ayrisir; on bilgi [priorEps].
+     */
+    fun solveWithScale(sightings: List<SunSighting>, priorEps: Double = 0.003): SunFix? {
+        val base = solve(sightings) ?: return null
+        if (sightings.size < 4 || sightings.count { it.scaleArmDeg > 0.0 } < 4) return base
+        val n = sightings.size
+        val ps = sightings.map { SunEphemeris.position(it.epochMs) }
+        fun resid(q: DoubleArray): DoubleArray {
+            val r = DoubleArray(n + 1)
+            for (i in 0 until n) {
+                val sg = sightings[i].sigmaDeg
+                r[i] = (zd(q[0], q[1], ps[i], sightings[i]) - (sightings[i].zenithDeg - q[2] * sightings[i].scaleArmDeg)) / sg
+            }
+            r[n] = q[2] / priorEps
+            return r
+        }
+        var p = doubleArrayOf(base.latDeg, base.lonDeg, 0.0)
+        var r0 = resid(p); var c = r0.sumOf { it * it }; var lam = 1e-3
+        var jtjLast = Array(3) { DoubleArray(3) }
+        val hStep = doubleArrayOf(1e-5, 1e-5, 1e-7)
+        repeat(60) {
+            val jac = Array(n + 1) { DoubleArray(3) }
+            for (k in 0 until 3) {
+                val q = p.copyOf(); q[k] += hStep[k]
+                val rq = resid(q)
+                for (i in 0..n) jac[i][k] = (rq[i] - r0[i]) / hStep[k]
+            }
+            val jtj = Array(3) { a -> DoubleArray(3) { b -> (0..n).sumOf { jac[it][a] * jac[it][b] } } }
+            jtjLast = jtj
+            val g = DoubleArray(3) { a -> (0..n).sumOf { jac[it][a] * r0[it] } }
+            val aug = Array(3) { a -> DoubleArray(3) { b -> jtj[a][b] + if (a == b) lam * jtj[a][a] else 0.0 } }
+            val step = solveLinear(aug, DoubleArray(3) { -g[it] }) ?: return@repeat
+            val q = DoubleArray(3) { p[it] + step[it] }
+            val rq = resid(q); val cq = rq.sumOf { it * it }
+            if (cq < c) { p = q; r0 = rq; c = cq; lam = max(lam / 3, 1e-9) } else lam *= 4
+        }
+        val cLat = solveLinear(jtjLast, doubleArrayOf(1.0, 0.0, 0.0)) ?: return base
+        val cLon = solveLinear(jtjLast, doubleArrayOf(0.0, 1.0, 0.0)) ?: return base
+        val chi = c / max(1, n - 3)
+        val infl = max(1.0, sqrt(chi))
+        val km = sqrt(max(0.0, cLat[0] + cLon[1] * cos(p[0] * D2R).pow(2))) * 111.195 * infl
+        val rms = sqrt((0 until n).sumOf { (r0[it] * sightings[it].sigmaDeg).pow(2) } / n)
+        return base.copy(latDeg = p[0], lonDeg = ((p[1] + 540.0) % 360.0) - 180.0, errorKm68 = km, rmsResidualDeg = rms)
+    }
+
     fun solveWithBias(sightings: List<SunSighting>, priorDeg: Double = 0.3): SunFix? {
         if (sightings.size < 4 || sightings.count { it.upCam != null && it.vCam != null } < 4) return null
         val base = solve(sightings) ?: return null

@@ -47,7 +47,21 @@ class AimGuide(
     fun setSunMode(on: Boolean) {
         sunMode = on
         reset()
-        if (on) { minPitchDeg = 8f; maxPitchDeg = 88f } else setFov(lastFov)
+        if (on) applySunRange() else setFov(lastFov)
+    }
+
+    /** Yapay ufuk (su kabi): Gunes ustte, yansimasi altta ayni karede -> kamera yaklasik yatay. */
+    var artificialHorizon = false
+        private set
+
+    fun setArtificialHorizon(on: Boolean) {
+        artificialHorizon = on
+        reset()
+        if (sunMode) applySunRange()
+    }
+
+    private fun applySunRange() {
+        if (artificialHorizon) { minPitchDeg = -20f; maxPitchDeg = 20f } else { minPitchDeg = 8f; maxPitchDeg = 88f }
     }
 
     var twilightMode = false
@@ -102,7 +116,13 @@ class AimGuide(
         }
         val progress = if (okSinceMs < 0) 0f else ((nowMs - okSinceMs).toFloat() / holdMs).coerceIn(0f, 1f)
         val ready = allOk && progress >= 1f
-        val message = if (sunMode) when {
+        val message = if (sunMode && artificialHorizon) when {
+            tilt.pitchDeg < minPitchDeg -> "Biraz yukari: Gunes ustte, sudaki yansimasi altta gorunsun"
+            tilt.pitchDeg > maxPitchDeg -> "Biraz asagi: su kabi (yansima) karenin altinda gorunmeli"
+            !steadyOk -> "Sabit tutun (yapay ufuk titremeye dayanikli, ama kare net olsun)"
+            !ready -> "Gunes + sudaki yansimasi karede; Gunesi biraz YANA alin (lens parlamasi karismasin)"
+            else -> "Hazir! Cekin (yapay ufuk)"
+        } else if (sunMode) when {
             tilt.pitchDeg < minPitchDeg -> "Gunes cok alcak (ufka yakin): kirilma hatasi buyur, daha yuksekken olcun"
             !steadyOk -> "Titriyor: sabitleyin (tripod veya bir yere dayayin)"
             !ready -> "Telefonu Gunese dogrultun, Gunes ekranin ORTASINDA olsun; sabit tutun…"

@@ -327,3 +327,12 @@ ile 11 km. Gercek alacakaranlik goruntusunde (yildiz sayisi, ufuk kontrasti) dog
 - Galeri fotograflari icin genis gorus acisi taramasi (20-120 derece), daha siki kabulle (%40 eslesme, rms < 0.04 derece).
 - Normal gece yolunda da kirilma + odak birlikte uydurulur (alt yildizlarin fazla kirilmasi gorus alanini ~%0.04 basiyordu).
 - Ornek uctan uca test (sentetik Urgup fotografi, uygulamanin dedektoru): dogru egimle 0.5 km.
+
+## Yapay ufuk modu (gunduz, her yerde, ivmeolcersiz)
+Karadaki gezginlerin su/yag kabi yontemi: sivi yuzeyi tam yatay; ayni karede Gunes ve sudaki yansimasi gorulurse
+yukari = birim(v_gunes - v_yansima), gorunen yukseklik = aradaki aci / 2. Ivmeolcer, kamera-sensor hizasi ve el
+titremesi devre disi. Yansima, sensorun ongordugu yerin 6 derece cevresinde aranir (lens parlamasi Gunes'in merkeze
+gore simetriginde olusur). Kamera olcegi (odak) hatasi tek sistematik: coklu olcumde konumla birlikte kestirilir
+(SunSolver.solveWithScale). Simulasyon (10 konum, 3 sabah + 3 aksam, Gunes 8-30 derece): medyan ~3 km
+(olcek kestirimi olmadan 5.3 km). Yildiz cozumleri FOV ve k1'i saklar (yapay ufukta kullanilir).
+Gercek su yuzeyi, ruzgar, yansima parlakligi ve lens parlamasi gercek telefonda dogrulanmadi.

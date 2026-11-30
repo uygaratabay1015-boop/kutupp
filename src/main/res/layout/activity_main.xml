@@ -117,6 +117,14 @@
             android:orientation="vertical"
             android:visibility="gone">
             <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/ahSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="YAPAY UFUK - gunduz, her yerde (yere koyulan koyu bir kap su: Gunes ve sudaki yansimasi ayni karede; ivmeolcer gerekmez)"
+                android:textColor="@color/light_gray"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/horizonSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

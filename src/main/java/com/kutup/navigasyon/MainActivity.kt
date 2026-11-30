@@ -342,6 +342,16 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Gunes olcumleri ve birlesik sonuc sifirlandi", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.sunCalButton).setOnClickListener { onSunCalibratePressed() }
+        findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.ahSwitch).apply {
+            useAH = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getBoolean("use_ah", false)
+            isChecked = useAH
+            setOnCheckedChangeListener { _, on ->
+                useAH = on
+                getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putBoolean("use_ah", on).apply()
+                aimGuide.setArtificialHorizon(on)
+            }
+            aimGuide.setArtificialHorizon(useAH)
+        }
         findViewById<Button>(R.id.exportLogButton).setOnClickListener { exportLogLauncher.launch("kutup_sonuclar.csv") }
         findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.gpsCheckSwitch).apply {
             gpsCheckOn = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getBoolean("gps_check", false)
@@ -558,6 +568,7 @@ class MainActivity : AppCompatActivity() {
                 // Manuel pozlama YALNIZCA cekim aninda uygulanir (onizleme otomatik kalir; yoksa gunduz/gece onizleme bozulur).
                 nightOptions = camera?.let { buildNightOptions(it) }
                 sunOptions = camera?.let { buildSunOptions(it) }
+                sunOptionsAH = camera?.let { buildSunOptions(it, 5) }
                 captureButton.isEnabled = true
                 updateCalculateButton()
             } catch (exc: Exception) {
@@ -697,11 +708,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sunResetButton: Button
     private var dayMode = false
     private var sunOptions: CaptureRequestOptions? = null
+    /** Yapay ufuk: sudaki yansima (~%2-5) gorunsun diye 5 kat uzun poz. */
+    private var sunOptionsAH: CaptureRequestOptions? = null
     private var sunExposureNs = 0L
     private val sunSightings = ArrayList<SunSighting>()
 
     /** Gunes icin cok kisa pozlama + en dusuk ISO: doymus cekirdek net, hale kucuk. Desteklenmezse null. */
-    private fun buildSunOptions(cam: Camera): CaptureRequestOptions? {
+    private fun buildSunOptions(cam: Camera, factor: Int = 1): CaptureRequestOptions? {
         return try {
             val c2 = Camera2CameraInfo.from(cam.cameraInfo)
             val expRange = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
@@ -709,8 +722,8 @@ class MainActivity : AppCompatActivity() {
             val tsSource = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)
             cameraTimestampRealtime = tsSource == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
             if (expRange == null || isoRange == null) return null
-            val exposure = 40_000L.coerceIn(expRange.lower, expRange.upper)
-            sunExposureNs = exposure
+            val exposure = (40_000L * factor).coerceIn(expRange.lower, expRange.upper)
+            if (factor == 1) sunExposureNs = exposure
             CaptureRequestOptions.Builder()
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
                 .setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exposure)
@@ -742,10 +755,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Yildiz cozumunden bulunan GERCEK uzun kenar gorus acisi (metadatadan daha dogru): Gunes yonu icin saklanir. */
-    private fun rememberMeasuredFov(longSideFovDeg: Double, matches: Int) {
+    private fun rememberMeasuredFov(longSideFovDeg: Double, matches: Int, k1: Double = 0.0) {
         if (matches < 12 || longSideFovDeg !in 25.0..120.0) return
         if (Math.abs(longSideFovDeg - horizontalFov) > 0.15 * horizontalFov) return
         val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
+        if (k1 in -0.3..0.3) {
+            val ok1 = prefs.getFloat("meas_k1", Float.NaN)
+            prefs.edit().putFloat("meas_k1", if (ok1.isNaN()) k1.toFloat() else (0.8f * ok1 + 0.2f * k1.toFloat())).apply()
+        }
         val old = prefs.getFloat("meas_fov_long", 0f)
         val nv = if (old > 0f) (0.8f * old + 0.2f * longSideFovDeg.toFloat()) else longSideFovDeg.toFloat()
         prefs.edit().putFloat("meas_fov_long", nv).apply()
@@ -760,7 +777,7 @@ class MainActivity : AppCompatActivity() {
         val s = sunSightings.joinToString("\n") {
             val u = it.upCam; val v = it.vCam
             "${it.epochMs},${it.zenithDeg},${it.sigmaDeg},${it.azimuthHintDeg ?: Double.NaN}" +
-                if (u != null && v != null) ",${u[0]},${u[1]},${u[2]},${v[0]},${v[1]},${v[2]},${it.noiseSigmaDeg ?: it.sigmaDeg},${it.rotDeg}" else ""
+                if (u == null && it.scaleArmDeg > 0.0) ",AH,${it.scaleArmDeg}" else if (u != null && v != null) ",${u[0]},${u[1]},${u[2]},${v[0]},${v[1]},${v[2]},${it.noiseSigmaDeg ?: it.sigmaDeg},${it.rotDeg}" else ""
         }
         getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().putString("sun_sightings", s).apply()
     }
@@ -779,6 +796,7 @@ class MainActivity : AppCompatActivity() {
                 if (p.size >= 11) sunSightings.add(SunSighting(t, p[1].toDouble(), p[2].toDouble(), az,
                     doubleArrayOf(p[4].toDouble(), p[5].toDouble(), p[6].toDouble()), doubleArrayOf(p[7].toDouble(), p[8].toDouble(), p[9].toDouble()), p[10].toDouble(),
                     if (p.size >= 12) p[11].toInt() else -1))
+                else if (p.size >= 6 && p[4] == "AH") sunSightings.add(SunSighting(t, p[1].toDouble(), p[2].toDouble(), az, scaleArmDeg = p[5].toDouble()))
                 else sunSightings.add(SunSighting(t, p[1].toDouble(), p[2].toDouble(), az))
             } catch (e: Exception) { /* bozuk satiri atla */ }
         }
@@ -886,7 +904,10 @@ class MainActivity : AppCompatActivity() {
         val n = sunSightings.size
         if (n < 2) return "Gunes olcumu $n/2 kaydedildi. $note\nIkinci olcumu en az ~20 dk, tercihen 1-3 saat sonra alin (Gunesin yonu degismeli)."
         val solveSet: List<SunSighting> = sunSightings
-        val fix = (if (n >= 4) SunSolver.solveWithBias(solveSet, 0.3) else null) ?: SunSolver.solve(solveSet) ?: return "Konum hesaplanamadi"
+        val ahCount = solveSet.count { it.scaleArmDeg > 0.0 }
+        val epsPrior = if (getSharedPreferences("kutup_prefs", MODE_PRIVATE).getFloat("meas_fov_long", 0f) > 0f) 0.001 else if (intrinsics != null) 0.003 else 0.006
+        val fix = (if (ahCount >= 4) SunSolver.solveWithScale(solveSet, epsPrior) else if (n >= 4) SunSolver.solveWithBias(solveSet, 0.3) else null)
+            ?: SunSolver.solve(solveSet) ?: return "Konum hesaplanamadi"
         lastEstimatedLatitude = fix.latDeg; lastEstimatedLongitude = fix.lonDeg; lastEstimatedErrKm = fix.errorKm68
         if (::showMapButton.isInitialized) showMapButton.isEnabled = true
         val span = (sunSightings.maxOf { it.epochMs } - sunSightings.minOf { it.epochMs }) / 60000L
@@ -961,7 +982,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Her Gunes olcumu SUN_BURST_N hizli kareden ortalanir (merkez ve egim gurultusu ~1/sqrt(N)).
-    private class SunFrame(val x: Double, val y: Double, val w: Int, val h: Int, val up: DoubleArray, val spread: Float?, val rot: Int, val epochMs: Long, val az: Float, val horizon: HorizonLine? = null, val pp: DoubleArray? = null)
+    private class SunFrame(val x: Double, val y: Double, val w: Int, val h: Int, val up: DoubleArray, val spread: Float?, val rot: Int, val epochMs: Long, val az: Float, val horizon: HorizonLine? = null, val pp: DoubleArray? = null, val ah: SunPair? = null)
     private val sunFrames = ArrayList<SunFrame>()
     private var sunBurstActive = false
     private var sunBurstAttempts = 0
@@ -975,9 +996,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun onSunFrame(
         det: SunDetection, w: Int, h: Int, up: DoubleArray?, spreadDeg: Float?, rotDeg: Int,
-        epochMs: Long, compassAz: Float, horizon: HorizonLine? = null, pp: DoubleArray? = null
+        epochMs: Long, compassAz: Float, horizon: HorizonLine? = null, pp: DoubleArray? = null, ah: SunPair? = null
     ) {
-        val frame = if (det.ok && up != null) SunFrame(det.x, det.y, w, h, up, spreadDeg, rotDeg, epochMs, compassAz, horizon, pp) else null
+        val frame = if (det.ok && up != null) SunFrame(det.x, det.y, w, h, up, spreadDeg, rotDeg, epochMs, compassAz, horizon, pp, ah) else null
         sunBurstStep(frame, if (!det.ok) "Gunes olcumu basarisiz: ${det.reason}" else "Egim sensoru yetersiz; telefonu sabit tutup tekrar deneyin")
     }
 
@@ -1014,6 +1035,7 @@ class MainActivity : AppCompatActivity() {
         val epoch = good.map { it.epochMs }.average().toLong()
         val f0 = good[0]
         val extra = if (same.size < sunFrames.size) " (ekran donusu degisen kareler atildi)" else if (n < same.size) " (${same.size - n} oynak kare atildi)" else ""
+        if (useAH) { finalizeArtificialHorizon(same, same.map { it.epochMs }.average().toLong(), rot0, if (same.size < sunFrames.size) " (ekran donusu degisen kareler atildi)" else ""); return }   // yapay ufukta el titremesi onemsiz: tum kareler
         // Ufuk: karelerin cogunda bulunduysa ve birbiriyle tutarliysa ortalama dikey yon
         var hUp: DoubleArray? = null; var hLines = 0
         if (useHorizon) {
@@ -1030,6 +1052,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     @Volatile private var useHorizon = false
+    @Volatile private var useAH = false
+
+    /** Yildiz cozumlerinden olculen radyal bozulma (k1); yoksa 0. Yapay ufukta Gunes/yansima merkezden uzak. */
+    private fun measuredK1(): Double = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getFloat("meas_k1", 0f).toDouble()
+
+    /**
+     * Yapay ufuk sonucu: her karede gorunen zenit = 90 - (Gunes-yansima acisi)/2 (ivmeolcersiz). Kareler ortalanir;
+     * odak olcegi hatasina duyarlilik (kol) kaydedilir, coklu olcumde konumla birlikte kestirilir.
+     */
+    private fun finalizeArtificialHorizon(good: List<SunFrame>, epoch: Long, rot0: Int, extra: String) {
+        val f0 = good[0]
+        val fp = sunFPx(f0.w, f0.h); val k1 = measuredK1()
+        val zs = ArrayList<Double>(); var maxDev = 0.0
+        for (fr in good) {
+            val pr = fr.ah ?: continue
+            val ppx = fr.pp?.get(0) ?: 0.0; val ppy = fr.pp?.get(1) ?: 0.0
+            val vs = ArtificialHorizon.ray(pr.sunX, pr.sunY, fr.w, fr.h, fp, ppx, ppy, k1)
+            val vr = ArtificialHorizon.ray(pr.reflX, pr.reflY, fr.w, fr.h, fp, ppx, ppy, k1)
+            val upO = ArtificialHorizon.upFromPair(vs, vr)
+            val su = if (tiltCalibration.isCalibrated(fr.rot)) tiltCalibration.correct(fr.rot, fr.up) else fr.up
+            maxDev = maxOf(maxDev, ArtificialHorizon.angleDeg(upO, ZenithFix.unit(su)))
+            zs.add(ArtificialHorizon.apparentZenithDeg(vs, vr))
+        }
+        if (zs.size < 2) { resultTextView.text = "Yapay ufuk: yeterli kare yok (${zs.size}). Gunes ve sudaki yansimasi karede olsun, su durgun olsun."; return }
+        if (maxDev > 5.0) { resultTextView.text = "Yapay ufuk REDDEDILDI: yansima sensorle uyusmuyor (%.1f°). Yanlis parlak nokta (lens parlamasi?) olabilir; Gunesi biraz yana alip tekrar deneyin.".format(maxDev); return }
+        val zMean = zs.average()
+        val sd = Math.sqrt(zs.sumOf { (it - zMean) * (it - zMean) } / (zs.size - 1))
+        if (sd > 0.1) { resultTextView.text = "Yapay ufuk: kareler tutarsiz (%.2f°): su dalgalaniyor olabilir, rüzgardan koruyun.".format(sd); return }
+        val alt = 90.0 - zMean
+        if (alt < 8.0) { resultTextView.text = "Gunes cok alcak (%.1f°): kirilma belirsiz, daha yuksekken olcun".format(alt); return }
+        val zTrue = SunEphemeris.trueZenithDistanceDeg(zMean)
+        val sigma = Math.sqrt(0.012 * 0.012 + (sd / Math.sqrt(zs.size.toDouble())).let { it * it })
+        sunSightings.add(SunSighting(epoch, zTrue, sigma, f0.az.toDouble(), null, null, sigma, rot0, scaleArmDeg = alt))
+        saveSunSightings()
+        val note = "YAPAY UFUK (ivmeolcersiz): ${zs.size} kare, Gunes yuksekligi %.2f° (kareler arasi ±%.3f°)$extra".format(alt, sd) +
+            (if (getSharedPreferences("kutup_prefs", MODE_PRIVATE).getFloat("meas_fov_long", 0f) <= 0f) " | Kamera olcegi yildizla olculmedi: bir gece yildiz cekimi hassasiyeti artirir" else "")
+        resultTextView.text = sunResultText(note)
+    }
     private fun eyeHeightM(): Double = (findViewById<EditText>(R.id.eyeHeightInput).text.toString().replace(',', '.').toDoubleOrNull() ?: 2.0).coerceIn(0.0, 3000.0)
     private fun sunFPx(w: Int, h: Int) = (maxOf(w, h) / 2.0) / Math.tan(Math.toRadians(fovForSun() / 2.0))
 
@@ -1196,7 +1256,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setProcessingState(true)
-        val opts = if (dayMode) sunOptions else if (useHorizon) null else nightOptions   // alacakaranlik: otomatik pozlama (gokyuzu doymasin, ufuk gorunsun)
+        val opts = if (dayMode) (if (useAH) sunOptionsAH ?: sunOptions else sunOptions) else if (useHorizon) null else nightOptions   // alacakaranlik: otomatik pozlama (gokyuzu doymasin, ufuk gorunsun)
         val cam = camera
         if (opts != null && cam != null) {
             try {
@@ -1259,9 +1319,16 @@ class MainActivity : AppCompatActivity() {
                             if (dayCapture) {
                                 val bw = bitmap.width; val bh = bitmap.height
                                 val gray = SunDetector.toGray(bitmap)
-                                val det = SunDetector.detect(gray, bw, bh)
-                                val hLine = if (det.ok && useHorizon) HorizonDetector.detect(gray, bw, bh, det.x) else null
-                                runOnUiThread { onSunFrame(det, bw, bh, upMeasured, tiltSpread, captureRotationDeg, captureEpochMs, compass.getAzimuth(), hLine, pp) }
+                                // YAPAY UFUK: Gunes + su yansimasi ayni karede (yansima sensor ongorusunun yakininda aranir)
+                                val ahPair = if (useAH && upMeasured != null)
+                                    ArtificialHorizon.detectPair(gray, bw, bh, sunFPx(bw, bh), pp?.get(0) ?: 0.0, pp?.get(1) ?: 0.0, measuredK1(), upMeasured)
+                                else null
+                                val det = if (useAH) {
+                                    if (ahPair != null) SunDetection(true, ahPair.sunX, ahPair.sunY, ahPair.sunArea)
+                                    else SunDetection(false, reason = "Yapay ufuk: Gunes ve sudaki yansimasi birlikte bulunamadi (ikisi de karede mi? su durgun mu?)")
+                                } else SunDetector.detect(gray, bw, bh)
+                                val hLine = if (det.ok && useHorizon && !useAH) HorizonDetector.detect(gray, bw, bh, det.x) else null
+                                runOnUiThread { onSunFrame(det, bw, bh, upMeasured, tiltSpread, captureRotationDeg, captureEpochMs, compass.getAzimuth(), hLine, pp, ahPair) }
                                 return@execute
                             }
                             runOnUiThread {
@@ -1491,7 +1558,7 @@ class MainActivity : AppCompatActivity() {
         if (comp == null) return Pair(false, reason)
         val out = comp.out
         val plate = out.plate!!
-        rememberMeasuredFov(plate.longSideFovDeg, plate.matchedStars)
+        rememberMeasuredFov(plate.longSideFovDeg, plate.matchedStars, plate.k1)
         runOnUiThread {
             resultTextView.text = String.format(
                 Locale.US,
@@ -1593,7 +1660,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun addBurstResult(comp: ZenithComputation) {
         val plate = comp.out.plate!!
-        rememberMeasuredFov(plate.longSideFovDeg, plate.matchedStars)
+        rememberMeasuredFov(plate.longSideFovDeg, plate.matchedStars, plate.k1)
         burstFrames.add(SwingFrame(plate.celFromCam, comp.upUsedCam, comp.epochMs, Math.max(comp.spreadDeg, 0.03)))
         burstSystematicSigma = comp.systematicSigmaDeg
         burstTimeSigma = comp.timeSigmaSec

@@ -296,6 +296,53 @@ class SunSolverTest {
         assertTrue(moved[moved.size / 2] < 8.0 && moved[moved.size / 2] < plain[plain.size / 2] / 3)
     }
 
+    /**
+     * Yapay ufuk (su kabi): ivmeolcer yok. Hata modeli: kamera odak olcegi hatasi (gun boyu SABIT, %0.1 yildizdan olculmus /
+     * %0.3 yalnizca kamera verisi) -> zenit hatasi ~ eps * yukseklik; + merkez/dalga gurultusu 0.012 derece. Gunes 8-30 derece.
+     */
+    @Test fun tenSitesArtificialHorizonReport() {
+        data class Site(val name: String, val lat: Double, val lon: Double, val day: Triple<Int, Int, Int>)
+        val sites = listOf(
+            Site("Istanbul", 41.0, 29.0, Triple(2026, 11, 29)), Site("Ankara", 39.9, 32.8, Triple(2026, 6, 21)),
+            Site("Londra", 51.5, -0.1, Triple(2026, 6, 21)), Site("New York", 40.7, -74.0, Triple(2026, 9, 22)),
+            Site("Sydney", -33.9, 151.2, Triple(2026, 12, 21)), Site("Cape Town", -33.9, 18.4, Triple(2026, 12, 21)),
+            Site("Quito", -0.2, -78.5, Triple(2026, 6, 21)), Site("Singapur", 1.35, 103.8, Triple(2026, 6, 21)),
+            Site("Reykjavik", 64.1, -21.9, Triple(2026, 6, 21)), Site("Tokyo", 35.7, 139.7, Triple(2026, 10, 10)))
+        for ((epsSig, scaleFit) in listOf(0.001 to false, 0.001 to true, 0.003 to true)) {
+            println("YAPAY UFUK GUNDUZ (odak hatasi %%%.1f, olcek kestirimi %s, 3 sabah + 3 aksam, Gunes 8-30 derece)".format(epsSig * 100, if (scaleFit) "VAR" else "yok"))
+            val all = ArrayList<Double>()
+            for (st in sites) {
+                val errs = ArrayList<Double>()
+                for (seed in 1L..20L) {
+                    val rng = Random(seed * 31 + 7)
+                    val eps = rng.nextGaussian() * epsSig
+                    val base = ZonedDateTime.of(st.day.first, st.day.second, st.day.third, 0, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+                    val sights = ArrayList<Pair<SunSighting, Double>>()
+                    var tl = 4.0
+                    while (tl <= 20.0) {
+                        val t = base + ((tl - st.lon / 15.0) * 3_600_000.0).toLong()
+                        val pz = SunEphemeris.position(t)
+                        val z = SunEphemeris.zenithDistanceDeg(st.lat, st.lon, pz); val alt = 90 - z
+                        if (alt in 8.0..30.0) {
+                            val zm = z + eps * alt + rng.nextGaussian() * 0.012
+                            sights.add(SunSighting(t, zm, 0.015, SunEphemeris.azimuthDeg(st.lat, st.lon, pz) + rng.nextGaussian() * 15, scaleArmDeg = 90.0 - zm) to SunEphemeris.azimuthDeg(st.lat, st.lon, pz))
+                        }
+                        tl += 0.5
+                    }
+                    val am = sights.filter { it.second < 180 }.map { it.first }; val pm = sights.filter { it.second >= 180 }.map { it.first }
+                    val use = am.take(3) + pm.takeLast(3)
+                    if (use.size < 2) continue
+                    val f = (if (scaleFit) SunSolver.solveWithScale(use, epsSig.coerceAtLeast(0.001)) else SunSolver.solve(use)) ?: continue
+                    errs.add(ZenithFix.greatCircleKm(st.lat, st.lon, f.latDeg, f.lonDeg))
+                }
+                errs.sort(); all.addAll(errs)
+                println("  %-10s | %s".format(st.name, if (errs.isEmpty()) "yok" else "%5.1f km".format(errs[errs.size / 2])))
+            }
+            all.sort()
+            println("  TUMU       | medyan %5.1f km (p90 %5.1f)".format(all[all.size / 2], all[(all.size * 0.9).toInt()]))
+        }
+    }
+
     @Test fun detectsSunCentroid() {
         val w = 1200; val h = 900
         val rng = Random(5)
