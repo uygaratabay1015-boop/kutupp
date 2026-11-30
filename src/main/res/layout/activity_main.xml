@@ -120,7 +120,7 @@
                 android:id="@+id/ahSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="YAPAY UFUK - gunduz, her yerde (yere koyulan koyu bir kap su: Gunes ve sudaki yansimasi ayni karede; ivmeolcer gerekmez)"
+                android:text="SU KABIM VAR (yapay ufuk; istege bagli). Kapaliyken de karede su yansimasi gorulurse otomatik kullanilir; yoksa normal yonteme gecilir"
                 android:textColor="@color/light_gray"
                 android:textSize="11sp"
                 android:fontFamily="monospace" />

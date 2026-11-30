@@ -1035,7 +1035,13 @@ class MainActivity : AppCompatActivity() {
         val epoch = good.map { it.epochMs }.average().toLong()
         val f0 = good[0]
         val extra = if (same.size < sunFrames.size) " (ekran donusu degisen kareler atildi)" else if (n < same.size) " (${same.size - n} oynak kare atildi)" else ""
-        if (useAH) { finalizeArtificialHorizon(same, same.map { it.epochMs }.average().toLong(), rot0, if (same.size < sunFrames.size) " (ekran donusu degisen kareler atildi)" else ""); return }   // yapay ufukta el titremesi onemsiz: tum kareler
+        // YAPAY UFUK otomatik: karelerin cogunda Gunes + su yansimasi bulunduysa onu kullan (el titremesi onemsiz: tum kareler)
+        val ahFrames = same.count { it.ah != null }
+        if (ahFrames >= Math.max(2, Math.ceil(0.6 * same.size).toInt())) {
+            if (finalizeArtificialHorizon(same.filter { it.ah != null }, same.filter { it.ah != null }.map { it.epochMs }.average().toLong(), rot0,
+                    if (same.size < sunFrames.size) " (ekran donusu degisen kareler atildi)" else "")) return
+        }
+        val ahFallback = if (useAH) " | Su kabi yansimasi bulunamadi/tutarsiz: normal yonteme gecildi." else ""
         // Ufuk: karelerin cogunda bulunduysa ve birbiriyle tutarliysa ortalama dikey yon
         var hUp: DoubleArray? = null; var hLines = 0
         if (useHorizon) {
@@ -1048,7 +1054,7 @@ class MainActivity : AppCompatActivity() {
                 if (ups.all { angDeg(unit3(it), m) < 0.15 }) hUp = m
             }
         }
-        addSunSighting(f0.w, f0.h, good.map { it.x }.average() - (f0.pp?.get(0) ?: 0.0), good.map { it.y }.average() - (f0.pp?.get(1) ?: 0.0), meanUp, eff.toFloat(), rot0, epoch, f0.az, n, extra, hUp, hLines)
+        addSunSighting(f0.w, f0.h, good.map { it.x }.average() - (f0.pp?.get(0) ?: 0.0), good.map { it.y }.average() - (f0.pp?.get(1) ?: 0.0), meanUp, eff.toFloat(), rot0, epoch, f0.az, n, extra + ahFallback, hUp, hLines)
     }
 
     @Volatile private var useHorizon = false
@@ -1061,7 +1067,8 @@ class MainActivity : AppCompatActivity() {
      * Yapay ufuk sonucu: her karede gorunen zenit = 90 - (Gunes-yansima acisi)/2 (ivmeolcersiz). Kareler ortalanir;
      * odak olcegi hatasina duyarlilik (kol) kaydedilir, coklu olcumde konumla birlikte kestirilir.
      */
-    private fun finalizeArtificialHorizon(good: List<SunFrame>, epoch: Long, rot0: Int, extra: String) {
+    /** @return true: yapay ufuk olcumu eklendi; false: tutarsiz, normal yonteme donulsun. */
+    private fun finalizeArtificialHorizon(good: List<SunFrame>, epoch: Long, rot0: Int, extra: String): Boolean {
         val f0 = good[0]
         val fp = sunFPx(f0.w, f0.h); val k1 = measuredK1()
         val zs = ArrayList<Double>(); var maxDev = 0.0
@@ -1075,13 +1082,13 @@ class MainActivity : AppCompatActivity() {
             maxDev = maxOf(maxDev, ArtificialHorizon.angleDeg(upO, ZenithFix.unit(su)))
             zs.add(ArtificialHorizon.apparentZenithDeg(vs, vr))
         }
-        if (zs.size < 2) { resultTextView.text = "Yapay ufuk: yeterli kare yok (${zs.size}). Gunes ve sudaki yansimasi karede olsun, su durgun olsun."; return }
-        if (maxDev > 5.0) { resultTextView.text = "Yapay ufuk REDDEDILDI: yansima sensorle uyusmuyor (%.1f°). Yanlis parlak nokta (lens parlamasi?) olabilir; Gunesi biraz yana alip tekrar deneyin.".format(maxDev); return }
+        if (zs.size < 2) return false
+        if (maxDev > 5.0) return false   // yanlis parlak nokta (lens parlamasi?) -> normal yontem
         val zMean = zs.average()
         val sd = Math.sqrt(zs.sumOf { (it - zMean) * (it - zMean) } / (zs.size - 1))
-        if (sd > 0.1) { resultTextView.text = "Yapay ufuk: kareler tutarsiz (%.2f°): su dalgalaniyor olabilir, rüzgardan koruyun.".format(sd); return }
+        if (sd > 0.1) return false       // dalgali su -> normal yontem
         val alt = 90.0 - zMean
-        if (alt < 8.0) { resultTextView.text = "Gunes cok alcak (%.1f°): kirilma belirsiz, daha yuksekken olcun".format(alt); return }
+        if (alt < 8.0) return false
         val zTrue = SunEphemeris.trueZenithDistanceDeg(zMean)
         val sigma = Math.sqrt(0.012 * 0.012 + (sd / Math.sqrt(zs.size.toDouble())).let { it * it })
         sunSightings.add(SunSighting(epoch, zTrue, sigma, f0.az.toDouble(), null, null, sigma, rot0, scaleArmDeg = alt))
@@ -1089,6 +1096,7 @@ class MainActivity : AppCompatActivity() {
         val note = "YAPAY UFUK (ivmeolcersiz): ${zs.size} kare, Gunes yuksekligi %.2f° (kareler arasi ±%.3f°)$extra".format(alt, sd) +
             (if (getSharedPreferences("kutup_prefs", MODE_PRIVATE).getFloat("meas_fov_long", 0f) <= 0f) " | Kamera olcegi yildizla olculmedi: bir gece yildiz cekimi hassasiyeti artirir" else "")
         resultTextView.text = sunResultText(note)
+        return true
     }
     private fun eyeHeightM(): Double = (findViewById<EditText>(R.id.eyeHeightInput).text.toString().replace(',', '.').toDoubleOrNull() ?: 2.0).coerceIn(0.0, 3000.0)
     private fun sunFPx(w: Int, h: Int) = (maxOf(w, h) / 2.0) / Math.tan(Math.toRadians(fovForSun() / 2.0))
@@ -1320,14 +1328,13 @@ class MainActivity : AppCompatActivity() {
                                 val bw = bitmap.width; val bh = bitmap.height
                                 val gray = SunDetector.toGray(bitmap)
                                 // YAPAY UFUK: Gunes + su yansimasi ayni karede (yansima sensor ongorusunun yakininda aranir)
-                                val ahPair = if (useAH && upMeasured != null)
+                                // Anahtar kapali olsa da her karede aranir: yansima varsa yapay ufuk otomatik secilir.
+                                val ahPair = if (upMeasured != null)
                                     ArtificialHorizon.detectPair(gray, bw, bh, sunFPx(bw, bh), pp?.get(0) ?: 0.0, pp?.get(1) ?: 0.0, measuredK1(), upMeasured)
                                 else null
-                                val det = if (useAH) {
-                                    if (ahPair != null) SunDetection(true, ahPair.sunX, ahPair.sunY, ahPair.sunArea)
-                                    else SunDetection(false, reason = "Yapay ufuk: Gunes ve sudaki yansimasi birlikte bulunamadi (ikisi de karede mi? su durgun mu?)")
-                                } else SunDetector.detect(gray, bw, bh)
-                                val hLine = if (det.ok && useHorizon && !useAH) HorizonDetector.detect(gray, bw, bh, det.x) else null
+                                val det = if (ahPair != null) SunDetection(true, ahPair.sunX, ahPair.sunY, ahPair.sunArea)
+                                    else SunDetector.detect(gray, bw, bh)
+                                val hLine = if (det.ok && useHorizon && ahPair == null) HorizonDetector.detect(gray, bw, bh, det.x) else null
                                 runOnUiThread { onSunFrame(det, bw, bh, upMeasured, tiltSpread, captureRotationDeg, captureEpochMs, compass.getAzimuth(), hLine, pp, ahPair) }
                                 return@execute
                             }
