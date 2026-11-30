@@ -31,6 +31,23 @@ class TiltSensor(context: Context) : SensorEventListener {
     private val estimator = TiltEstimator()
     private val lock = Any()
 
+    // Masa kalibrasyonu icin ham ivme kaydi (ortalama + standart sapma)
+    private var recording = false
+    private var recN = 0
+    private val recSum = DoubleArray(3)
+    private val recSq = DoubleArray(3)
+
+    fun startRawRecording() = synchronized(lock) { recN = 0; recSum.fill(0.0); recSq.fill(0.0); recording = true }
+
+    /** @return (ortalama, standart sapma) ya da yeterli ornek yoksa null. */
+    fun stopRawRecording(): Pair<DoubleArray, DoubleArray>? = synchronized(lock) {
+        recording = false
+        if (recN < 50) return@synchronized null
+        val m = DoubleArray(3) { recSum[it] / recN }
+        val sd = DoubleArray(3) { Math.sqrt(Math.max(0.0, recSq[it] / recN - m[it] * m[it])) }
+        m to sd
+    }
+
     @Volatile
     var isListening = false
         private set
@@ -59,6 +76,7 @@ class TiltSensor(context: Context) : SensorEventListener {
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> synchronized(lock) {
                 estimator.addAccelerometer(event.timestamp, v[0].toDouble(), v[1].toDouble(), v[2].toDouble())
+                if (recording) { recN++; for (k in 0 until 3) { val x = v[k].toDouble(); recSum[k] += x; recSq[k] += x * x } }
             }
             Sensor.TYPE_GYROSCOPE -> synchronized(lock) {
                 estimator.addGyroscope(event.timestamp, v[0].toDouble(), v[1].toDouble(), v[2].toDouble())

@@ -168,6 +168,15 @@
                 android:background="@drawable/button_background"
                 android:textSize="11sp" />
             <Button
+                android:id="@+id/flipCalButton"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:text="MASA KALIBRASYONU (6 adim, konum gerekmez)"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="11sp" />
+            <Button
                 android:id="@+id/sunCalButton"
                 android:layout_width="match_parent"
                 android:layout_height="40dp"

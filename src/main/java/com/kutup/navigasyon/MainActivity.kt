@@ -342,6 +342,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Gunes olcumleri ve birlesik sonuc sifirlandi", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.sunCalButton).setOnClickListener { onSunCalibratePressed() }
+        findViewById<Button>(R.id.flipCalButton).setOnClickListener { startFlipCalibration() }
         findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.ahSwitch).apply {
             useAH = getSharedPreferences("kutup_prefs", MODE_PRIVATE).getBoolean("use_ah", false)
             isChecked = useAH
@@ -979,6 +980,69 @@ class MainActivity : AppCompatActivity() {
                     if (cal.sigmaDeg > 0.3) "\nUYARI: Gunes yonleri/telefon durusu cesitli degildi; sapmanin bir kismi belirlenemedi. Farkli saatlerde ve telefonu yatayda biraz cevirerek tekrar edin." else "")
             }
             .show()
+    }
+
+    // ------------------------------------------------------------------ MASA (ters cevirme) kalibrasyonu
+    private class FlipStep(val axis: Int, val plus: Boolean, val text: String)
+    private val flipSteps = listOf(
+        FlipStep(2, true, "1/6  Telefonu duz bir masaya EKRAN YUKARI koyun, dokunmayin."),
+        FlipStep(2, false, "2/6  AYNI yere EKRAN ASAGI cevirin (kamera tavana bakar), dokunmayin."),
+        FlipStep(1, true, "3/6  Telefonu DIK tutun: alt kenari masada, ekran size donuk, bir kitaba/duvara YASLAYIN."),
+        FlipStep(1, false, "4/6  Simdi BAS ASAGI: ust kenari masada, AYNI kitaba AYNI aciyla yaslayin."),
+        FlipStep(0, true, "5/6  YAN yatirin: SOL kenari masada (ekran size donuk), ayni kitaba yaslayin."),
+        FlipStep(0, false, "6/6  Diger yan: SAG kenari masada, ayni sekilde yaslayin.")
+    )
+    private val flipReadings = HashMap<Int, Array<DoubleArray?>>()
+
+    /** 6 adim (her biri ~4 sn): her eksen +g / -g; destek egimi birbirini goturur. Ivmeolcer sapmasi kalici kaydedilir. */
+    private fun startFlipCalibration(step: Int = 0) {
+        if (step == 0) flipReadings.clear()
+        if (step >= flipSteps.size) { finishFlipCalibration(); return }
+        val st = flipSteps[step]
+        AlertDialog.Builder(this)
+            .setTitle("Masa kalibrasyonu")
+            .setMessage(st.text + "\n\nHazir olunca OLC'e basin ve 4 saniye dokunmayin.")
+            .setNegativeButton("Iptal", null)
+            .setPositiveButton("OLC") { _, _ ->
+                resultTextView.text = "Olculuyor… dokunmayin (${step + 1}/6)"
+                tiltSensor.startRawRecording()
+                aimHandler.postDelayed({
+                    val r = tiltSensor.stopRawRecording()
+                    if (r == null || !FlipCalibration.isStill(r.second)) {
+                        Toast.makeText(this, "Telefon kipirdadi ya da veri yok: bu adimi tekrarlayin", Toast.LENGTH_LONG).show()
+                        startFlipCalibration(step); return@postDelayed
+                    }
+                    val arr = flipReadings.getOrPut(st.axis) { arrayOfNulls(2) }
+                    arr[if (st.plus) 0 else 1] = r.first
+                    startFlipCalibration(step + 1)
+                }, 4000L)
+            }
+            .show()
+    }
+
+    private fun finishFlipCalibration() {
+        val pairs = HashMap<Int, Pair<DoubleArray, DoubleArray>>()
+        for ((axis, arr) in flipReadings) { val a = arr[0]; val b = arr[1]; if (a != null && b != null) pairs[axis] = a to b }
+        val res = FlipCalibration.compute(pairs)
+        if (res == null) {
+            resultTextView.text = "Masa kalibrasyonu BASARISIZ: yonler beklenenden farkli ya da sapma cok buyuk. Adimlari tekrar deneyin."
+            return
+        }
+        // Gok kalibrasyonu olan donuslere dokunma (o, hizasizligi da icerir); digerlerine masa sapmasini yaz.
+        val done = ArrayList<Int>()
+        for (rot in listOf(0, 90, 180, 270)) {
+            if (tiltCalibration.isCalibrated(rot)) continue
+            tiltCalibration.addExternal(rot, res.deltaCam(rot), 3, 0.3)   // 0.3 derece: olculemeyen kamera-sensor hizasizligi payi
+            done.add(rot)
+        }
+        saveTiltCalibration()
+        val g = 9.80665
+        resultTextView.text = String.format(Locale.US,
+            "MASA KALIBRASYONU TAMAM\nIvmeolcer sapmasi: x %.2f°, y %.2f°, z %.2f° (gunduz Gunes olcumunde ~%.2f° etki)\n%s",
+            Math.toDegrees(res.bias[0] / g), Math.toDegrees(res.bias[1] / g), Math.toDegrees(res.bias[2] / g),
+            Math.toDegrees(Math.hypot(res.bias[1], res.bias[2]) / g),
+            if (done.isEmpty()) "Tum ekran donusleri zaten gokle kalibreli: masa sonucu eklenmedi (gok kalibrasyonu daha kapsamli)."
+            else "Uygulandi. Kamera-sensor hizasizligini olcmez: bir gece seri cekim (12 kare) onu da giderir.")
     }
 
     // Her Gunes olcumu SUN_BURST_N hizli kareden ortalanir (merkez ve egim gurultusu ~1/sqrt(N)).
@@ -1725,8 +1789,16 @@ class MainActivity : AppCompatActivity() {
             abs(res.longitudeDeg), if (res.longitudeDeg >= 0) "D" else "B",
             e68, e95
         ) + recordFix(res.latitudeDeg, res.longitudeDeg, e68, "gece-seri")
+        // Gece seri cekimde bulunan sapma KALICI kalibrasyona yazilir: gunduz Gunes olcumleri de duzelir (bilinen konum gerekmez).
+        var savedNote = ""
+        if (res.observable && res.framesUsed >= 8 && res.offsetDeg < 3.0) {
+            val rot = selectedDisplayRotationDeg
+            tiltCalibration.addExternal(rot, res.offsetCamRad, Math.max(3, res.framesUsed / 2), 0.15)
+            saveTiltCalibration()
+            savedNote = ", sapma KAYDEDILDI (gunduz de kullanilir)"
+        }
         val swingNote = if (res.observable) {
-            String.format(Locale.US, "yon dengesi %.2f, sensor sapmasi giderildi (~%.2f°)", res.azimuthBalance, res.offsetDeg)
+            String.format(Locale.US, "yon dengesi %.2f, sensor sapmasi giderildi (~%.2f°)%s", res.azimuthBalance, res.offsetDeg, savedNote)
         } else {
             "UYARI: kareler yeterince farkli yone bakmiyor (denge %.2f), sensor sapmasi giderilemedi; telefonu her karede ~90° dondurun".format(Locale.US, res.azimuthBalance)
         }

@@ -336,3 +336,11 @@ gore simetriginde olusur). Kamera olcegi (odak) hatasi tek sistematik: coklu olc
 (SunSolver.solveWithScale). Simulasyon (10 konum, 3 sabah + 3 aksam, Gunes 8-30 derece): medyan ~3 km
 (olcek kestirimi olmadan 5.3 km). Yildiz cozumleri FOV ve k1'i saklar (yapay ufukta kullanilir).
 Gercek su yuzeyi, ruzgar, yansima parlakligi ve lens parlamasi gercek telefonda dogrulanmadi.
+
+## Kapsiz gunduz icin konum gerektirmeyen kalibrasyonlar
+- Gece seri cekim (12 kare, farkli yonler) SwingSolver ile buldugu sensor sapmasini artik kalici kalibrasyona yazar;
+  gunduz Gunes olcumleri de duzelir. Not: gece egimine gore sapmanin bir bileseni gozlenemez (yukari yon); gunduzle gece
+  egimi yakin oldukca aktarim daha tam olur.
+- MASA KALIBRASYONU (FlipCalibration): her ivmeolcer ekseni +g ve -g yonunde ayni destekte olculur; b = (arti + eksi)/2,
+  destek egimi birbirini goturur. Test: 2 derece egik masada 0.50 derecelik Gunes zenit hatasi -> 0.005 derece.
+  Kamera-sensor hizasizligini olcmez (gok kalibrasyonu/gece seri cekim onu giderir); gok kalibrasyonu olan donuslere yazilmaz.
