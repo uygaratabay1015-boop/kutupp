@@ -53,26 +53,27 @@ class AimGuideView @JvmOverloads constructor(
         val s = state ?: return
         val w = width.toFloat(); val h = height.toFloat()
         val cx = w / 2f; val cy = h / 2f
-        // Panel acikken kamera alani daralir: kilavuz cizimi sigmiyorsa yalnizca mesaj gosterilir
-        if (h >= 300f * d) drawGuides(canvas, s, w, h, cx, cy)
-        // Mesaj: panel dugmesinin altinda, satira sigmazsa alta gecen kutu
+        // Kamera alani darsa (kucuk ekran ya da ayarlar acik) mesaj kutusu "Paneli gizle" dugmesinin soluna sigdirilir
+        val compact = h < 300f * d
         val pad = 14f * d
-        val maxText = (w - 64f * d - 2 * pad).toInt().coerceIn(1, (360f * d).toInt())
+        val maxText = (if (compact) w - 188f * d else w - 64f * d - 2 * pad).toInt().coerceIn(1, (360f * d).toInt())
         val layout = messageLayout(s.message, maxText)
         val stats = "Eğim %d°   Yatay %d°   Titreme %.2f°".format(s.pitchDeg.toInt(), s.rollDeg.toInt(), s.spreadDeg)
-        var textW = statPaint.measureText(stats)
+        var textW = if (compact) 0f else statPaint.measureText(stats)
         for (i in 0 until layout.lineCount) textW = maxOf(textW, layout.getLineWidth(i))
-        val boxTop = 60f * d
-        val boxBottom = boxTop + layout.height + 38f * d
-        canvas.drawRoundRect(cx - textW / 2 - pad, boxTop, cx + textW / 2 + pad, boxBottom, 16f * d, 16f * d, bubble)
+        val boxTop = (if (compact) 12f else 60f) * d
+        val boxBottom = boxTop + layout.height + (if (compact) 18f else 38f) * d
+        val boxCx = if (compact) 12f * d + pad + textW / 2 else cx
+        if (h >= 180f * d) drawGuides(canvas, s, w, h, cx, cy, boxBottom)
+        canvas.drawRoundRect(boxCx - textW / 2 - pad, boxTop, boxCx + textW / 2 + pad, boxBottom, 16f * d, 16f * d, bubble)
         canvas.save()
-        canvas.translate(cx - layout.width / 2f, boxTop + 9f * d)
+        canvas.translate(boxCx - layout.width / 2f, boxTop + 9f * d)
         layout.draw(canvas)
         canvas.restore()
-        canvas.drawText(stats, cx - statPaint.measureText(stats) / 2, boxBottom - 11f * d, statPaint)
+        if (!compact) canvas.drawText(stats, cx - statPaint.measureText(stats) / 2, boxBottom - 11f * d, statPaint)
     }
 
-    private fun drawGuides(canvas: Canvas, s: AimState, w: Float, h: Float, cx: Float, cy: Float) {
+    private fun drawGuides(canvas: Canvas, s: AimState, w: Float, h: Float, cx: Float, cy: Float, boxBottom: Float) {
         val good = if (s.ready) okColor else waitColor
         val rollColor = if (s.rollOk) okColor else waitColor
 
@@ -91,8 +92,10 @@ class AimGuideView @JvmOverloads constructor(
 
         // Hazir halkasi
         ring.color = Color.argb(90, 255, 255, 255)
-        val r = 38f * d
-        arc.set(cx - r, cy - r - 70f * d, cx + r, cy + r - 70f * d)
+        val r = (if (h < 300f * d) 26f else 38f) * d
+        // Halka mesaj kutusunun altinda kalir; dar alanda panelin ustune tasmaz
+        val ringY = maxOf(cy - 70f * d, boxBottom + r + 10f * d).coerceAtMost(h - 34f * d - r)
+        arc.set(cx - r, ringY - r, cx + r, ringY + r)
         canvas.drawArc(arc, 0f, 360f, false, ring)
         ring.color = good
         canvas.drawArc(arc, -90f, 360f * s.holdProgress, false, ring)

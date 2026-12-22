@@ -8,6 +8,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.text.Layout
@@ -147,13 +148,19 @@ class WorldMapView(context: Context) : View(context) {
             }
             stroke.pathEffect = null
             canvas.restore()
-            // noktalar ekran olceginde
+            // noktalar ekran olceginde; ust uste binen etiketler asagi kaydirilir
+            val placed = ArrayList<RectF>()
             for (pt in points) {
                 val sx = x0 + scale * pt.lon.toFloat(); val sy = offY + scale * (-pt.lat.toFloat())
                 if (sx < -50 || sx > width + 50) continue
                 fill.color = Color.BLACK; canvas.drawCircle(sx, sy, 7f * d, fill)
                 fill.color = pt.color; canvas.drawCircle(sx, sy, 5.5f * d, fill)
-                canvas.drawText(TurkishText.display(pt.label), sx + 9f * d, sy - 6f * d, text)
+                val label = TurkishText.display(pt.label)
+                val lx = sx + 9f * d; val lw = text.measureText(label)
+                val box = RectF(lx, sy - 18f * d, lx + lw, sy - 2f * d)
+                while (placed.any { RectF.intersects(it, box) }) box.offset(0f, 17f * d)
+                placed.add(box)
+                canvas.drawText(label, lx, box.bottom - 4f * d, text)
             }
             x0 += worldW
         }

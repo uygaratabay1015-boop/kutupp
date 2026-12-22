@@ -58,7 +58,7 @@ class ResultTextView @JvmOverloads constructor(
     }
 
     private class FontSpan(private val font: Typeface) : MetricAffectingSpan() {
-        override fun updateMeasureState(p: TextPaint) { p.typeface = font }
-        override fun updateDrawState(p: TextPaint) { p.typeface = font }
+        override fun updateMeasureState(p: TextPaint) { p.typeface = font; p.letterSpacing = 0.03f }
+        override fun updateDrawState(p: TextPaint) { p.typeface = font; p.letterSpacing = 0.03f }
     }
 }
