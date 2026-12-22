@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -15,13 +15,18 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <com.kutup.navigasyon.AimGuideView
+            android:id="@+id/aimGuideView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
         <Button
             android:id="@+id/togglePanelButton"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
             android:layout_gravity="top|end"
             android:layout_margin="10dp"
-            android:text="Panel Gizle"
+            android:text="Paneli Gizle"
             android:textColor="@color/white"
             android:textStyle="bold"
             android:background="@drawable/button_background"
@@ -36,6 +41,200 @@
         android:background="@color/dark_gray"
         android:padding="10dp">
 
+        
+
+        <TextView
+            android:id="@+id/latitudeResult"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Tahmini enlem burada"
+            android:textColor="@color/light_gray"
+            android:textSize="15sp"
+            android:maxLines="5"
+            android:ellipsize="end"
+            android:fontFamily="monospace" />
+        <Button
+            android:id="@+id/dayNightButton"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="8dp"
+            android:text="MOD: GECE (yildiz) - degistirmek icin dokun"
+            android:textColor="@color/white"
+            android:textStyle="bold"
+            android:background="@drawable/button_background"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/captureButton"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:text="KONUMU BUL (CEK)"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/showMapButton"
+                android:layout_width="wrap_content"
+                android:layout_height="60dp"
+                android:layout_marginStart="8dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="HARITA"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="14sp" />
+
+            
+
+            
+
+        </LinearLayout>
+        <Button
+            android:id="@+id/advancedToggleButton"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="6dp"
+            android:text="Gelismis ayarlar ▾"
+            android:textColor="@color/light_gray"
+            android:background="@drawable/button_background"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:id="@+id/advancedPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/ahSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="SU KABIM VAR (yapay ufuk; istege bagli). Kapaliyken de karede su yansimasi gorulurse otomatik kullanilir; yoksa normal yonteme gecilir"
+                android:textColor="@color/light_gray"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/horizonSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="UFUK KULLAN (deniz/duz arazi; gunduz Gunes + gun batimindan sonra ALACAKARANLIK yildizlari; ivmeolcer gerekmez, ufuk karede gorunmeli)"
+                android:textColor="@color/light_gray"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+            <EditText
+                android:id="@+id/eyeHeightInput"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:hint="Goz yuksekligi (metre, deniz seviyesinden), ornek 2"
+                android:inputType="numberDecimal"
+                android:textColor="@color/white"
+                android:textColorHint="@color/light_gray"
+                android:textSize="11sp" />
+            <EditText
+                android:id="@+id/temperatureInput"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:hint="Hava sicakligi (C, istege bagli; kirilma duzeltmesi)"
+                android:inputType="numberDecimal|numberSigned"
+                android:textColor="@color/white"
+                android:textColorHint="@color/light_gray"
+                android:textSize="11sp" />
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/gpsCheckSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="GPS ILE DOGRULA (test icin: sonucun gercek hatasini gosterir ve kaydeder; kalibrasyonda GPS konumu kullanilir)"
+                android:textColor="@color/light_gray"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+            <Button
+                android:id="@+id/exportLogButton"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:text="SONUC GUNLUGUNU DISA AKTAR (CSV)"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="11sp" />
+            <Button
+                android:id="@+id/flipCalButton"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:text="MASA KALIBRASYONU (6 adim, konum gerekmez)"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="11sp" />
+            <Button
+                android:id="@+id/sunCalButton"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:text="GUNESLE KALIBRE ET"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="11sp" />
+            <Button
+                android:id="@+id/sunResetButton"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:text="OLCUMLERI SIFIRLA"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="11sp" />
+
+            <TextView
+            android:id="@+id/azimutuResult"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Foto sec veya cek, sonra HESAPLA"
+            android:textColor="@color/light_gray"
+            android:textSize="12sp"
+            android:maxLines="3"
+            android:ellipsize="end"
+            android:fontFamily="monospace" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <Button
+                android:id="@+id/galleryButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                
+                android:text="GALERI"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="13sp" />
+                <Button
+                android:id="@+id/calculateButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                
+                android:text="HESAPLA"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                android:background="@drawable/button_background"
+                android:textSize="13sp" />
+            </LinearLayout>
+
         <TextView
             android:id="@+id/compassStatus"
             android:layout_width="match_parent"
@@ -46,31 +245,6 @@
             android:maxLines="1"
             android:ellipsize="end"
             android:fontFamily="monospace" />
-
-        <TextView
-            android:id="@+id/azimutuResult"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Foto sec veya cek, sonra HESAPLA"
-            android:textColor="@color/light_gray"
-            android:textSize="11sp"
-            android:maxLines="2"
-            android:ellipsize="end"
-            android:fontFamily="monospace" />
-
-        <TextView
-            android:id="@+id/latitudeResult"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Tahmini enlem burada"
-            android:textColor="@color/light_gray"
-            android:textSize="11sp"
-            android:maxLines="2"
-            android:ellipsize="end"
-            android:fontFamily="monospace" />
-
         <LinearLayout
             android:id="@+id/galleryDatePanel"
             android:layout_width="match_parent"
@@ -140,7 +314,6 @@
                     android:fontFamily="monospace" />
             </LinearLayout>
         </LinearLayout>
-
         <LinearLayout
             android:id="@+id/calibrationPanel"
             android:layout_width="match_parent"
@@ -229,7 +402,6 @@
                 android:background="@drawable/button_background"
                 android:textSize="11sp" />
         </LinearLayout>
-
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/offlinePlateSwitch"
             android:layout_width="match_parent"
@@ -240,49 +412,26 @@
             android:textSize="11sp"
             android:fontFamily="monospace" />
 
-        <LinearLayout
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/autoShutterSwitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:layout_marginTop="4dp"
+            android:text="Otomatik cek (halka dolunca)"
+            android:textColor="@color/light_gray"
+            android:textSize="11sp"
+            android:fontFamily="monospace" />
 
-            <Button
-                android:id="@+id/captureButton"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:text="CEK"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/galleryButton"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:text="GALERI"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/calculateButton"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:text="HESAPLA"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="13sp" />
-
-        </LinearLayout>
-
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/burstSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:checked="true"
+            android:text="Seri cekim: 12 kare, 4 yon (sapmayi kendisi giderir)"
+            android:textColor="@color/light_gray"
+            android:textSize="11sp"
+            android:fontFamily="monospace" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -308,16 +457,18 @@
             android:orientation="horizontal">
 
             <Button
-                android:id="@+id/showMapButton"
-                android:layout_width="match_parent"
+                android:id="@+id/calibrateButton"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:layout_height="40dp"
-                android:text="HARITA"
+                android:text="KALIBRE ET"
                 android:textColor="@color/white"
                 android:textStyle="bold"
                 android:background="@drawable/button_background"
                 android:textSize="11sp" />
-        </LinearLayout>
 
+        </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
 </LinearLayout>
