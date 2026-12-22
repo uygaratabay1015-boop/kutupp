@@ -1,14 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@color/black">
+    android:background="@color/night">
+
+    <!-- Panel en cok buraya kadar buyur; ustunde kamera hep gorunur -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/panelTopLimit"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        app:layout_constraintGuide_percent="0.18" />
+
+    <!-- Kamera, panelin yuvarlak koselerinin altina kadar uzanir -->
+    <Space
+        android:id="@+id/panelOverlap"
+        android:layout_width="0dp"
+        android:layout_height="24dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/controlPanel" />
 
     <FrameLayout
-        android:layout_width="match_parent"
+        android:id="@+id/cameraFrame"
+        android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        app:layout_constraintBottom_toBottomOf="@id/panelOverlap"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
 
         <androidx.camera.view.PreviewView
             android:id="@+id/previewView"
@@ -20,455 +41,500 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/togglePanelButton"
+            style="@style/Widget.Kutup.Button.Secondary"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
             android:layout_gravity="top|end"
-            android:layout_margin="10dp"
-            android:text="Paneli Gizle"
-            android:textColor="@color/white"
-            android:textStyle="bold"
-            android:background="@drawable/button_background"
-            android:textSize="11sp" />
+            android:layout_margin="12dp"
+            android:minHeight="40dp"
+            android:text="Paneli gizle"
+            android:textSize="13sp"
+            app:backgroundTint="@color/scrim"
+            app:cornerRadius="20dp" />
     </FrameLayout>
 
     <LinearLayout
         android:id="@+id/controlPanel"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:background="@drawable/panel_background"
+        android:clickable="true"
+        android:focusable="true"
         android:orientation="vertical"
-        android:background="@color/dark_gray"
-        android:padding="10dp">
+        android:paddingStart="16dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        app:layout_constrainedHeight="true"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/panelTopLimit"
+        app:layout_constraintVertical_bias="1">
 
-        
-
-        <TextView
+        <com.kutup.navigasyon.ResultTextView
             android:id="@+id/latitudeResult"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Tahmini enlem burada"
-            android:textColor="@color/light_gray"
-            android:textSize="15sp"
-            android:maxLines="5"
-            android:ellipsize="end"
-            android:fontFamily="monospace" />
-        <Button
-            android:id="@+id/dayNightButton"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="8dp"
-            android:text="MOD: GECE (yildiz) - degistirmek icin dokun"
-            android:textColor="@color/white"
-            android:textStyle="bold"
-            android:background="@drawable/button_background"
-            android:textSize="12sp" />
+            android:background="@drawable/card_background"
+            android:lineSpacingExtra="3dp"
+            android:maxLines="8"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="14dp"
+            android:text="Telefonu açık gökyüzüne doğrultun ve Konumu bul'a basın."
+            android:textColor="@color/starlight"
+            android:textSize="15sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:layout_marginTop="12dp"
+            android:background="@drawable/card_background"
+            android:orientation="horizontal"
+            android:padding="4dp">
 
-            <Button
-                android:id="@+id/captureButton"
-                android:layout_width="0dp"
-                android:layout_height="60dp"
-                android:layout_weight="1"
-                android:text="KONUMU BUL (CEK)"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="16sp" />
+            <LinearLayout
+                android:id="@+id/nightTab"
+                style="@style/Widget.Kutup.Tab"
+                android:contentDescription="Gece modu">
 
-            <Button
-                android:id="@+id/showMapButton"
-                android:layout_width="wrap_content"
-                android:layout_height="60dp"
-                android:layout_marginStart="8dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="HARITA"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="14sp" />
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_moon"
+                    app:tint="@color/tab_text" />
 
-            
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Gece"
+                    android:textColor="@color/tab_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
-            
+            <LinearLayout
+                android:id="@+id/dayTab"
+                style="@style/Widget.Kutup.Tab"
+                android:contentDescription="Gündüz modu">
 
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_sun"
+                    app:tint="@color/tab_text" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Gündüz"
+                    android:textColor="@color/tab_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
-        <Button
-            android:id="@+id/advancedToggleButton"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:layout_marginTop="6dp"
-            android:text="Gelismis ayarlar ▾"
-            android:textColor="@color/light_gray"
-            android:background="@drawable/button_background"
-            android:textSize="11sp" />
 
         <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/captureButton"
+                style="@style/Widget.Kutup.Button.Primary"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                app:iconSize="22dp"
+                android:text="Konumu bul"
+                app:icon="@drawable/ic_camera" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/showMapButton"
+                style="@style/Widget.Kutup.Button.Secondary"
+                android:layout_width="wrap_content"
+                android:layout_height="56dp"
+                android:layout_marginStart="8dp"
+                android:textSize="15sp"
+                app:cornerRadius="14dp"
+                android:text="Harita"
+                app:icon="@drawable/ic_globe" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/advancedToggleButton"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:letterSpacing="0"
+            android:text="Gelişmiş ayarlar  ▾"
+            android:textAllCaps="false"
+            android:textColor="@color/mist"
+            android:textSize="14sp" />
+
+        <androidx.core.widget.NestedScrollView
             android:id="@+id/advancedPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:fadeScrollbars="false"
             android:visibility="gone">
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/ahSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="SU KABIM VAR (yapay ufuk; istege bagli). Kapaliyken de karede su yansimasi gorulurse otomatik kullanilir; yoksa normal yonteme gecilir"
-                android:textColor="@color/light_gray"
-                android:textSize="11sp"
-                android:fontFamily="monospace" />
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/horizonSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="UFUK KULLAN (deniz/duz arazi; gunduz Gunes + gun batimindan sonra ALACAKARANLIK yildizlari; ivmeolcer gerekmez, ufuk karede gorunmeli)"
-                android:textColor="@color/light_gray"
-                android:textSize="11sp"
-                android:fontFamily="monospace" />
-            <EditText
-                android:id="@+id/eyeHeightInput"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:hint="Goz yuksekligi (metre, deniz seviyesinden), ornek 2"
-                android:inputType="numberDecimal"
-                android:textColor="@color/white"
-                android:textColorHint="@color/light_gray"
-                android:textSize="11sp" />
-            <EditText
-                android:id="@+id/temperatureInput"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:hint="Hava sicakligi (C, istege bagli; kirilma duzeltmesi)"
-                android:inputType="numberDecimal|numberSigned"
-                android:textColor="@color/white"
-                android:textColorHint="@color/light_gray"
-                android:textSize="11sp" />
-            <androidx.appcompat.widget.SwitchCompat
-                android:id="@+id/gpsCheckSwitch"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="GPS ILE DOGRULA (test icin: sonucun gercek hatasini gosterir ve kaydeder; kalibrasyonda GPS konumu kullanilir)"
-                android:textColor="@color/light_gray"
-                android:textSize="11sp"
-                android:fontFamily="monospace" />
-            <Button
-                android:id="@+id/exportLogButton"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:text="SONUC GUNLUGUNU DISA AKTAR (CSV)"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="11sp" />
-            <Button
-                android:id="@+id/flipCalButton"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:text="MASA KALIBRASYONU (6 adim, konum gerekmez)"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="11sp" />
-            <Button
-                android:id="@+id/sunCalButton"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:text="GUNESLE KALIBRE ET"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="11sp" />
-            <Button
-                android:id="@+id/sunResetButton"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:text="OLCUMLERI SIFIRLA"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="11sp" />
 
-            <TextView
-            android:id="@+id/azimutuResult"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Foto sec veya cek, sonra HESAPLA"
-            android:textColor="@color/light_gray"
-            android:textSize="12sp"
-            android:maxLines="3"
-            android:ellipsize="end"
-            android:fontFamily="monospace" />
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
-                <Button
-                android:id="@+id/galleryButton"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                
-                android:text="GALERI"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="13sp" />
-                <Button
-                android:id="@+id/calculateButton"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                
-                android:text="HESAPLA"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="13sp" />
-            </LinearLayout>
+                android:orientation="vertical"
+                android:paddingBottom="16dp">
 
-        <TextView
-            android:id="@+id/compassStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Pusula: hazir"
-            android:textColor="@color/light_gray"
-            android:textSize="11sp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:fontFamily="monospace" />
-        <LinearLayout
-            android:id="@+id/galleryDatePanel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="vertical">
+            <LinearLayout
+                style="@style/Widget.Kutup.Section">
 
-            <RadioGroup
-                android:id="@+id/dateModeGroup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                <TextView
+                    style="@style/Widget.Kutup.SectionTitle"
+                    android:text="Çekim" />
 
-                <RadioButton
-                    android:id="@+id/dateModeToday"
-                    android:layout_width="wrap_content"
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/burstSwitch"
+                    style="@style/Widget.Kutup.Switch"
+                    android:checked="true"
+                    android:text="@string/sw_burst" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/autoShutterSwitch"
+                    style="@style/Widget.Kutup.Switch"
+                    android:text="@string/sw_auto" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/horizonSwitch"
+                    style="@style/Widget.Kutup.Switch"
+                    android:text="@string/sw_horizon" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/ahSwitch"
+                    style="@style/Widget.Kutup.Switch"
+                    android:text="@string/sw_bowl" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/offlinePlateSwitch"
+                    style="@style/Widget.Kutup.Switch"
+                    android:text="@string/sw_plate" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Bugun"
-                    android:textColor="@color/light_gray"
-                    android:textSize="11sp"
-                    android:checked="true" />
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
 
-                <RadioButton
-                    android:id="@+id/dateModeManual"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:text="Elle tarih+saat"
-                    android:textColor="@color/light_gray"
-                    android:textSize="11sp" />
-            </RadioGroup>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <EditText
-                    android:id="@+id/manualDateInput"
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Kutup.Field"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
                     android:layout_weight="1"
-                    android:background="@android:color/transparent"
-                    android:hint="YYYY-MM-DD"
-                    android:inputType="date"
-                    android:maxLines="1"
-                    android:textColor="@color/light_gray"
-                    android:textColorHint="@color/light_gray"
-                    android:textSize="11sp"
-                    android:enabled="false"
-                    android:fontFamily="monospace" />
+                    android:hint="Göz yüksekliği (m)">
 
-                <EditText
-                    android:id="@+id/manualTimeInput"
-                    android:layout_width="90dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="8dp"
-                    android:background="@android:color/transparent"
-                    android:hint="HH:mm"
-                    android:inputType="time"
-                    android:maxLines="1"
-                    android:textColor="@color/light_gray"
-                    android:textColorHint="@color/light_gray"
-                    android:textSize="11sp"
-                    android:enabled="false"
-                    android:fontFamily="monospace" />
-            </LinearLayout>
-        </LinearLayout>
-        <LinearLayout
-            android:id="@+id/calibrationPanel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="vertical">
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/eyeHeightInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Kalibrasyon (Galeri icin onerilir)"
-                android:textColor="@color/light_gray"
-                android:textSize="10sp"
-                android:fontFamily="monospace" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <EditText
-                    android:id="@+id/manualPitchInput"
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Kutup.Field"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_weight="1"
-                    android:background="@android:color/transparent"
-                    android:hint="Pitch (derece)"
-                    android:inputType="numberDecimal|numberSigned"
-                    android:maxLines="1"
-                    android:textColor="@color/light_gray"
-                    android:textColorHint="@color/light_gray"
-                    android:textSize="11sp"
-                    android:fontFamily="monospace" />
-
-                <EditText
-                    android:id="@+id/manualAzimuthInput"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:layout_marginStart="8dp"
-                    android:background="@android:color/transparent"
-                    android:hint="Yon/Azimut 0-360"
-                    android:inputType="numberDecimal"
-                    android:maxLines="1"
-                    android:textColor="@color/light_gray"
-                    android:textColorHint="@color/light_gray"
-                    android:textSize="11sp"
-                    android:fontFamily="monospace" />
+                    android:hint="Hava sıcaklığı (°C)">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/temperatureInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal|numberSigned"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/modeButton"
+                    style="@style/Widget.Kutup.Button.Secondary"
+                    android:layout_marginTop="12dp"
+                    android:text="Yarım küre: Kuzey" />
             </LinearLayout>
 
-            <EditText
-                android:id="@+id/manualHorizonPercentInput"
+            <LinearLayout
+                style="@style/Widget.Kutup.Section">
+
+                <TextView
+                    style="@style/Widget.Kutup.SectionTitle"
+                    android:text="Galeriden hesapla" />
+
+                <com.kutup.navigasyon.TurkishTextView
+                    android:id="@+id/azimutuResult"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="3dp"
+                    android:text="Fotoğraf seçin ya da çekin, sonra Hesapla'ya basın."
+                    android:textColor="@color/mist"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/galleryButton"
+                        style="@style/Widget.Kutup.Button.Secondary"
+                        android:layout_marginTop="12dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                        android:text="Galeri"
+                        app:icon="@drawable/ic_image" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/calculateButton"
+                        style="@style/Widget.Kutup.Button.Primary"
+                        android:layout_marginTop="12dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:minHeight="48dp"
+                    android:textSize="14sp"
+                    app:cornerRadius="12dp"
+                        android:text="Hesapla"
+                        app:icon="@drawable/ic_calculator" />
+                </LinearLayout>
+
+                <RadioGroup
+                    android:id="@+id/dateModeGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <RadioButton
+                        android:id="@+id/dateModeToday"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:checked="true"
+                        android:text="Bugün"
+                        android:textColor="@color/starlight"
+                        android:textSize="14sp" />
+
+                    <RadioButton
+                        android:id="@+id/dateModeManual"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:layout_marginStart="16dp"
+                        android:text="Elle tarih ve saat"
+                        android:textColor="@color/starlight"
+                        android:textSize="14sp" />
+                </RadioGroup>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Kutup.Field"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:hint="Tarih (YYYY-AA-GG)">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/manualDateInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="date"
+                        android:maxLines="1"
+                        android:enabled="false"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Kutup.Field"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:hint="Saat (SS:dd)">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/manualTimeInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="time"
+                        android:maxLines="1"
+                        android:enabled="false"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Kutup.Field"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:hint="Eğim / pitch (°)">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/manualPitchInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal|numberSigned"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Kutup.Field"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:hint="Yatıklık / roll (°)">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/manualRollInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal|numberSigned"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Kutup.Field"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:hint="Yön (0-360°)">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/manualAzimuthInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.Kutup.Field"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:hint="Ufuk yüzdesi">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/manualHorizonPercentInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="numberDecimal"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/horizonPickButton"
+                    style="@style/Widget.Kutup.Button.Secondary"
+                    android:layout_marginTop="12dp"
+                    android:text="Ufku fotoğrafta seç"
+                    app:icon="@drawable/ic_horizon" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Widget.Kutup.Section">
+
+                <TextView
+                    style="@style/Widget.Kutup.SectionTitle"
+                    android:text="Kalibrasyon" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/flipCalButton"
+                    style="@style/Widget.Kutup.Button.Secondary"
+                    android:layout_marginTop="8dp"
+                    android:text="Masada kalibre et (6 adım)"
+                    app:icon="@drawable/ic_phone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/calibrateButton"
+                    style="@style/Widget.Kutup.Button.Secondary"
+                    android:layout_marginTop="8dp"
+                    android:text="Yıldızla kalibre et"
+                    app:icon="@drawable/ic_moon" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sunCalButton"
+                    style="@style/Widget.Kutup.Button.Secondary"
+                    android:layout_marginTop="8dp"
+                    android:text="Güneşle kalibre et"
+                    app:icon="@drawable/ic_sun" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Widget.Kutup.Section">
+
+                <TextView
+                    style="@style/Widget.Kutup.SectionTitle"
+                    android:text="Doğrulama ve kayıt" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/gpsCheckSwitch"
+                    style="@style/Widget.Kutup.Switch"
+                    android:text="@string/sw_gps" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/exportLogButton"
+                    style="@style/Widget.Kutup.Button.Secondary"
+                    android:layout_marginTop="8dp"
+                    android:text="Sonuçları CSV olarak kaydet"
+                    app:icon="@drawable/ic_download" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sunResetButton"
+                    style="@style/Widget.Kutup.Button.Secondary"
+                    android:layout_marginTop="8dp"
+                    android:text="Ölçümleri sıfırla"
+                    app:icon="@drawable/ic_reset" />
+            </LinearLayout>
+
+            <com.kutup.navigasyon.TurkishTextView
+                android:id="@+id/compassStatus"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:background="@android:color/transparent"
-                android:hint="Ufuk Yuzdesi (0-100, opsiyonel)"
-                android:inputType="numberDecimal"
-                android:maxLines="1"
-                android:textColor="@color/light_gray"
-                android:textColorHint="@color/light_gray"
-                android:textSize="11sp"
-                android:fontFamily="monospace" />
-
-            <EditText
-                android:id="@+id/manualRollInput"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:background="@android:color/transparent"
-                android:hint="Roll (derece, opsiyonel)"
-                android:inputType="numberDecimal|numberSigned"
-                android:maxLines="1"
-                android:textColor="@color/light_gray"
-                android:textColorHint="@color/light_gray"
-                android:textSize="11sp"
-                android:fontFamily="monospace" />
-
-            <Button
-                android:id="@+id/horizonPickButton"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginTop="4dp"
-                android:text="UFUK SEC (FOTOGRAFTA)"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="11sp" />
-        </LinearLayout>
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/offlinePlateSwitch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Offline plate solve (katalog)"
-            android:textColor="@color/light_gray"
-            android:textSize="11sp"
-            android:fontFamily="monospace" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/autoShutterSwitch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Otomatik cek (halka dolunca)"
-            android:textColor="@color/light_gray"
-            android:textSize="11sp"
-            android:fontFamily="monospace" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/burstSwitch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:checked="true"
-            android:text="Seri cekim: 12 kare, 4 yon (sapmayi kendisi giderir)"
-            android:textColor="@color/light_gray"
-            android:textSize="11sp"
-            android:fontFamily="monospace" />
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/modeButton"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:text="MOD: KUZEY"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="11sp" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/calibrateButton"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="40dp"
-                android:text="KALIBRE ET"
-                android:textColor="@color/white"
-                android:textStyle="bold"
-                android:background="@drawable/button_background"
-                android:textSize="11sp" />
-
-        </LinearLayout>
-        </LinearLayout>
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:text="Pusula: hazır"
+                android:textColor="@color/mist"
+                android:textSize="12sp" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
     </LinearLayout>
-
-</LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

@@ -10,9 +10,14 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import androidx.core.content.ContextCompat
 import java.io.DataInputStream
 import kotlin.math.*
 
@@ -29,13 +34,16 @@ data class MapCircle(val lat: Double, val lon: Double, val radiusKm: Double, val
 class WorldMapView(context: Context) : View(context) {
     init { setLayerType(LAYER_TYPE_SOFTWARE, null) }   // cok buyuk olcekte yol cizimi donanimda kirpilabilir
     private val d = resources.displayMetrics.density
-    private val ocean = Paint().apply { color = Color.rgb(13, 39, 67) }
-    private val land = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(60, 122, 79); style = Paint.Style.FILL }
-    private val coast = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(140, 200, 150); style = Paint.Style.STROKE }
-    private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 180, 210, 240); style = Paint.Style.STROKE }
+    private val ocean = Paint().apply { color = Color.rgb(11, 18, 36) }
+    private val land = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(46, 60, 94); style = Paint.Style.FILL }
+    private val coast = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(120, 140, 184); style = Paint.Style.STROKE }
+    private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(46, 163, 175, 203); style = Paint.Style.STROKE }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 13f * d; setShadowLayer(3f * d, 0f, 0f, Color.BLACK) }
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 13f * d; setShadowLayer(3f * d, 0f, 0f, Color.BLACK) }
+
+    private val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.mist); textSize = 12f * d; setShadowLayer(3f * d, 0f, 0f, Color.BLACK) }
+    private val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.scrim) }
 
     private var points: List<MapPoint> = emptyList()
     private var circles: List<MapCircle> = emptyList()
@@ -145,7 +153,7 @@ class WorldMapView(context: Context) : View(context) {
                 if (sx < -50 || sx > width + 50) continue
                 fill.color = Color.BLACK; canvas.drawCircle(sx, sy, 7f * d, fill)
                 fill.color = pt.color; canvas.drawCircle(sx, sy, 5.5f * d, fill)
-                canvas.drawText(pt.label, sx + 9f * d, sy - 6f * d, text)
+                canvas.drawText(TurkishText.display(pt.label), sx + 9f * d, sy - 6f * d, text)
             }
             x0 += worldW
         }
@@ -155,15 +163,32 @@ class WorldMapView(context: Context) : View(context) {
         val barKm = nice.lastOrNull { it / kmPerPx < width * 0.3 } ?: 1.0
         val barPx = (barKm / kmPerPx).toFloat()
         stroke.color = Color.WHITE; stroke.strokeWidth = 3f * d
-        val by = height - 54f * d
+        val foot = footerLayout()
+        val by = height - 34f * d - foot.height
         canvas.drawLine(16f * d, by, 16f * d + barPx, by, stroke)
         canvas.drawText("%.0f km (ekvatorda)".format(barKm), 16f * d, by - 8f * d, text)
-        var ty = 28f * d
-        for (c in circles.distinctBy { it.label }) {
-            fill.color = c.color; canvas.drawRect(16f * d, ty - 10f * d, 30f * d, ty, fill)
-            canvas.drawText(c.label, 36f * d, ty, text); ty += 20f * d
+        // Renk aciklamasi: sol ustte koyu kutu
+        val legend = circles.distinctBy { it.label }.map { it.color to TurkishText.display(it.label) }
+        if (legend.isNotEmpty()) {
+            val boxW = legend.maxOf { text.measureText(it.second) } + 46f * d
+            canvas.drawRoundRect(12f * d, 12f * d, 12f * d + boxW, 24f * d + legend.size * 22f * d, 14f * d, 14f * d, scrim)
+            var ty = 34f * d
+            for ((color, label) in legend) {
+                fill.color = color; canvas.drawCircle(27f * d, ty - 4.5f * d, 5f * d, fill)
+                canvas.drawText(label, 40f * d, ty, text); ty += 22f * d
+            }
         }
-        canvas.drawText(footer, 16f * d, height - 24f * d, text)
+        canvas.save()
+        canvas.translate(16f * d, height - 20f * d - foot.height)
+        foot.draw(canvas)
+        canvas.restore()
+    }
+
+    /** Alt aciklama, "Dunya" dugmesine yer birakacak genislikte satirlara bolunur. */
+    private fun footerLayout(): StaticLayout {
+        val t = TurkishText.display(footer)
+        return StaticLayout.Builder.obtain(t, 0, t.length, footerPaint, (width - 150f * d).toInt().coerceAtLeast(1))
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
     }
 
     private fun gridStep(): Float {
@@ -201,13 +226,28 @@ class WorldMapView(context: Context) : View(context) {
             val map = WorldMapView(ctx)
             map.setData(points, circles, footer)
             root.addView(map, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            val close = Button(ctx).apply { text = "KAPAT"; setOnClickListener { dialog.dismiss() } }
-            root.addView(close, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP or android.view.Gravity.END))
-            val whole = Button(ctx).apply { text = "DUNYA"; setOnClickListener { map.focus(focusLat, focusLon, 40000.0) } }
-            root.addView(whole, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM or android.view.Gravity.END))
+            root.addView(mapButton(ctx, "Kapat") { dialog.dismiss() }, buttonParams(ctx, Gravity.TOP or Gravity.END))
+            root.addView(mapButton(ctx, "Dünya") { map.focus(focusLat, focusLon, 40000.0) }, buttonParams(ctx, Gravity.BOTTOM or Gravity.END))
             dialog.setContentView(root)
             dialog.show()
             map.focus(focusLat, focusLon, spanKm)
+        }
+
+        private fun mapButton(ctx: Context, label: String, onClick: () -> Unit): Button {
+            val dp = ctx.resources.displayMetrics.density
+            return Button(ctx).apply {
+                text = label; isAllCaps = false; textSize = 14f; stateListAnimator = null
+                setTextColor(ContextCompat.getColor(ctx, R.color.starlight))
+                setBackgroundResource(R.drawable.map_button_background)
+                minHeight = 0; minimumHeight = (44 * dp).toInt()
+                setPadding((20 * dp).toInt(), 0, (20 * dp).toInt(), 0)
+                setOnClickListener { onClick() }
+            }
+        }
+
+        private fun buttonParams(ctx: Context, gravity: Int): FrameLayout.LayoutParams {
+            val m = (12 * ctx.resources.displayMetrics.density).toInt()
+            return FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, gravity).apply { setMargins(m, m, m, m) }
         }
     }
 }

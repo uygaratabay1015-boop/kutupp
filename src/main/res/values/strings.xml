@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kutup Navigasyon</string>
+    <string name="sw_horizon"><b>Ufku kullan</b>\n<small><font color="#A3AFCB">Deniz ya da düz arazide. Gündüz Güneş, gün batımından sonra yıldızlarla çalışır; ufuk karede görünmeli.</font></small></string>
+    <string name="sw_bowl"><b>Su kabım var</b>\n<small><font color="#A3AFCB">Yapay ufuk, isteğe bağlı. Kapalıyken de suda yansıma görülürse kullanılır.</font></small></string>
+    <string name="sw_burst"><b>Seri çekim</b>\n<small><font color="#A3AFCB">12 kare, 4 yön. Sensör sapmasını kendisi giderir.</font></small></string>
+    <string name="sw_auto"><b>Otomatik çek</b>\n<small><font color="#A3AFCB">Halka dolunca fotoğrafı kendisi çeker.</font></small></string>
+    <string name="sw_plate"><b>Katalogla çevrimdışı çözüm</b>\n<small><font color="#A3AFCB">Yıldızları telefondaki katalogla eşleştirir.</font></small></string>
+    <string name="sw_gps"><b>GPS ile doğrula</b>\n<small><font color="#A3AFCB">Yalnızca test için: sonucun gerçek hatasını gösterir ve kaydeder. Kalibrasyonda GPS konumu kullanılır.</font></small></string>
 </resources>

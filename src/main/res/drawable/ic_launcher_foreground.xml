@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ufkun ustunde kutup yildizi ve konum cemberi -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M30,66a24,24 0 0,1 48,0"
+        android:strokeColor="#F2B84B" android:strokeWidth="3" android:strokeLineCap="round" />
+    <path android:pathData="M26,74h56"
+        android:strokeColor="#F4F1E8" android:strokeWidth="3" android:strokeLineCap="round" />
+    <path android:fillColor="#F4F1E8"
+        android:pathData="M54,26C55.5,41 58,44.500 70,46C58,47.500 55.500,51 54,66C52.500,51 50,47.500 38,46C50,44.500 52.500,41 54,26z" />
+</vector>

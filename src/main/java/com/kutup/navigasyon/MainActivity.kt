@@ -196,7 +196,7 @@ class MainActivity : AppCompatActivity() {
 
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) {
-            Toast.makeText(this, "Gorsel secilmedi", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Görsel seçilmedi", Toast.LENGTH_SHORT).show()
             setProcessingState(false)
             return@registerForActivityResult
         }
@@ -207,7 +207,7 @@ class MainActivity : AppCompatActivity() {
                 val bitmap = decodeBitmapFromUri(uri)
                 if (bitmap == null) {
                     runOnUiThread {
-                        Toast.makeText(this, "Gorsel okunamadi", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Görsel okunamadı", Toast.LENGTH_SHORT).show()
                         setProcessingState(false)
                     }
                     return@execute
@@ -224,15 +224,15 @@ class MainActivity : AppCompatActivity() {
                     )
                     setProcessingState(false)
                     val hasExifTime = selectedExifDateTime != null
-                    val msg = "Galeri fotosu: telefon egim sensoru verisi yok, bu yuzden dogruluk dusuk olur. " +
-                        "Pitch/Roll degerlerini elle girin" + (if (hasExifTime) "." else " ve cekim saatini kontrol edin (EXIF'te yok).") +
-                        " En iyi sonuc icin uygulamanin kamerasiyla cekin."
+                    val msg = "Galeri fotoğrafı: telefon eğim sensörü verisi yok, bu yüzden doğruluk düşük olur. " +
+                        "Pitch/Roll değerlerini elle girin" + (if (hasExifTime) "." else " ve çekim saatini kontrol edin (EXIF'te yok).") +
+                        " En iyi sonuç için uygulamanın kamerasıyla çekin."
                     Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Galeri isleme hatasi", e)
                 runOnUiThread {
-                    Toast.makeText(this, "Galeri fotografi islenemedi", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Galeri fotoğrafı işlenemedi", Toast.LENGTH_SHORT).show()
                     setProcessingState(false)
                 }
             }
@@ -266,7 +266,7 @@ class MainActivity : AppCompatActivity() {
     private fun warnIfClockNotAutomatic() {
         try {
             val auto = android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.AUTO_TIME, 1) == 1
-            if (!auto) Toast.makeText(this, "Uyari: Ayarlar > Tarih ve saat > Otomatik tarih ve saat'i acin. Saat hatasi konum hatasi demektir (1 sn ~ 0,35 km).", Toast.LENGTH_LONG).show()
+            if (!auto) Toast.makeText(this, "Uyarı: Ayarlar > Tarih ve saat > Otomatik tarih ve saat'i açın. Saat hatası konum hatası demektir (1 sn ~ 0,35 km).", Toast.LENGTH_LONG).show()
         } catch (e: Exception) { Log.w(TAG, "Saat ayari okunamadi", e) }
     }
 
@@ -325,21 +325,26 @@ class MainActivity : AppCompatActivity() {
         calibrateButton.setOnClickListener { onCalibratePressed() }
         calibrateButton.setOnLongClickListener {
             tiltCalibration.clear(); saveTiltCalibration()
-            Toast.makeText(this, "Sensor kalibrasyonu sifirlandi", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Sensör kalibrasyonu sıfırlandı", Toast.LENGTH_SHORT).show()
             true
         }
         aimGuideView.setGuide(aimGuide)
-        dayNightButton = findViewById(R.id.dayNightButton)
+        nightTab = findViewById(R.id.nightTab)
+        dayTab = findViewById(R.id.dayTab)
+        updateModeTabs()
         sunResetButton = findViewById(R.id.sunResetButton)
-        dayNightButton.setOnClickListener {
-            if (burstActive || sunBurstActive) { Toast.makeText(this, "Cekim surerken mod degistirilemez", Toast.LENGTH_SHORT).show() }
-            else { dayMode = !dayMode; applyDayNightUi() }
+        fun selectMode(day: Boolean) {
+            if (day == dayMode) return
+            if (burstActive || sunBurstActive) { Toast.makeText(this, "Çekim sürerken mod değiştirilemez", Toast.LENGTH_SHORT).show() }
+            else { dayMode = day; applyDayNightUi() }
         }
+        nightTab.setOnClickListener { selectMode(false) }
+        dayTab.setOnClickListener { selectMode(true) }
         sunResetButton.setOnClickListener {
             sunSightings.clear(); saveSunSightings()
             fixHistory.clear(); getSharedPreferences("kutup_prefs", MODE_PRIVATE).edit().remove("fix_hist").apply()
-            if (dayMode) resultTextView.text = "Gunes olcumleri silindi. Yeni olcum icin KONUMU BUL'a basin."
-            Toast.makeText(this, "Gunes olcumleri ve birlesik sonuc sifirlandi", Toast.LENGTH_SHORT).show()
+            if (dayMode) resultTextView.text = "Gunes olcumleri silindi. Yeni olcum icin Güneşi ölç'e basin."
+            Toast.makeText(this, "Güneş ölçümleri ve birleşik sonuç sıfırlandı", Toast.LENGTH_SHORT).show()
         }
         findViewById<Button>(R.id.sunCalButton).setOnClickListener { onSunCalibratePressed() }
         findViewById<Button>(R.id.flipCalButton).setOnClickListener { startFlipCalibration() }
@@ -445,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         horizonPickButton.setOnClickListener {
             val bmp = selectedBitmap
             if (bmp == null) {
-                Toast.makeText(this, "Once fotograf sec veya cek", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Önce fotoğraf seç veya çek", Toast.LENGTH_SHORT).show()
             } else {
                 showHorizonPickerDialog(bmp)
             }
@@ -456,7 +461,7 @@ class MainActivity : AppCompatActivity() {
         advancedToggle.setOnClickListener {
             val show = advancedPanel.visibility != View.VISIBLE
             advancedPanel.visibility = if (show) View.VISIBLE else View.GONE
-            advancedToggle.text = if (show) "Gelismis ayarlar ▴" else "Gelismis ayarlar ▾"
+            advancedToggle.text = if (show) "Gelişmiş ayarlar  ▴" else "Gelişmiş ayarlar  ▾"
         }
         calculateButton.setOnClickListener { onCalculatePressed() }
         showMapButton.setOnClickListener { showEstimatedLocationOnMap() }
@@ -471,7 +476,7 @@ class MainActivity : AppCompatActivity() {
     private fun toggleControlPanel() {
         val isVisible = controlPanel.visibility == View.VISIBLE
         controlPanel.visibility = if (isVisible) View.GONE else View.VISIBLE
-        togglePanelButton.text = if (isVisible) "Paneli Goster" else "Paneli Gizle"
+        togglePanelButton.text = if (isVisible) "Paneli göster" else "Paneli gizle"
     }
 
     private fun initializeModules() {
@@ -508,7 +513,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateModeText() {
-        modeButton.text = if (hemisphereMode == Hemisphere.NORTH) "MOD: KUZEY" else "MOD: GUNEY"
+        modeButton.text = if (hemisphereMode == Hemisphere.NORTH) "Yarım küre: Kuzey" else "Yarım küre: Güney"
     }
 
     private fun allPermissionsGranted(): Boolean {
@@ -525,7 +530,7 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_CODE_LOCATION) {
             if (hasLocationPermission()) startGps() else {
-                Toast.makeText(this, "Konum izni verilmedi: GPS dogrulama kapali", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Konum izni verilmedi: GPS doğrulama kapalı", Toast.LENGTH_SHORT).show()
                 gpsCheckOn = false; findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.gpsCheckSwitch).isChecked = false
             }
             return
@@ -575,7 +580,7 @@ class MainActivity : AppCompatActivity() {
             } catch (exc: Exception) {
                 Log.e(TAG, "Kamera baslatma hatasi", exc)
                 captureButton.isEnabled = false
-                Toast.makeText(this, "Kamera baslatilamadi", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Kamera başlatılamadı", Toast.LENGTH_SHORT).show()
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -597,7 +602,7 @@ class MainActivity : AppCompatActivity() {
             nightExposureNs = exposure
             nightIso = iso
             if (exposure < MIN_USEFUL_EXPOSURE_NS) {
-                Toast.makeText(this, "Bu telefon uzun pozlamayi desteklemiyor (en fazla %.2f sn): az yildiz gorunebilir".format(exposure / 1e9), Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Bu telefon uzun pozlamayı desteklemiyor (en fazla %.2f sn): az yıldız görünebilir".format(exposure / 1e9), Toast.LENGTH_LONG).show()
             }
             CaptureRequestOptions.Builder()
                 .setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
@@ -676,7 +681,7 @@ class MainActivity : AppCompatActivity() {
         if (hadCal) {
             tiltCalibration.clear(); saveTiltCalibration()
             sunSightings.clear(); saveSunSightings()
-            Toast.makeText(this, "Kamera merkezi duzeltmesi eklendi: eski sensor kalibrasyonu sifirlandi, lutfen yeniden kalibre edin.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Kamera merkezi düzeltmesi eklendi: eski sensör kalibrasyonu sıfırlandı, lütfen yeniden kalibre edin.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -705,7 +710,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------ gunduz (Gunes) modu
-    private lateinit var dayNightButton: Button
+    private lateinit var nightTab: View
+    private lateinit var dayTab: View
     private lateinit var sunResetButton: Button
     private var dayMode = false
     private var sunOptions: CaptureRequestOptions? = null
@@ -739,19 +745,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateModeTabs() {
+        nightTab.isSelected = !dayMode
+        dayTab.isSelected = dayMode
+    }
+
     private fun applyDayNightUi() {
         aimGuide.setSunMode(dayMode)
         aimGuide.setTwilightMode(!dayMode && useHorizon)
+        updateModeTabs()
         if (dayMode) {
-            dayNightButton.text = "MOD: GUNDUZ (Gunes) - degistirmek icin dokun"
-            captureButton.text = "GUNES OLCUMU AL"
+            captureButton.text = "Güneşi ölç"
             resultTextView.text = if (sunSightings.isEmpty())
                 "GUNDUZ MODU\nGunese dogrultun, Gunes ekranin ortasinda olsun, sabit tutup olcum alin. En az 2 olcum gerekir: aralarinda 1-3 saat olursa en iyi sonuc."
             else sunResultText("")
         } else {
-            dayNightButton.text = "MOD: GECE (yildiz) - degistirmek icin dokun"
-            captureButton.text = "KONUMU BUL (CEK)"
-            resultTextView.text = "Gece modu: acik gokyuzune dogrultup KONUMU BUL'a basin."
+            captureButton.text = "Konumu bul"
+            resultTextView.text = "Gece modu: acik gokyuzune dogrultup Konumu bul'a basin."
         }
     }
 
@@ -867,7 +877,7 @@ class MainActivity : AppCompatActivity() {
             contentResolver.openOutputStream(uri)?.use {
                 it.write(("zaman_utc,yontem,enlem,boylam,tahmini_hata68_km,gps_enlem,gps_boylam,gps_dogruluk_m,gercek_hata_km,kalibrasyon,basinc_hpa,ufuk\n" + body + "\n").toByteArray())
             }
-            Toast.makeText(this, "Sonuc gunlugu kaydedildi", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Sonuç günlüğü kaydedildi", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) { Toast.makeText(this, "Kaydedilemedi: ${e.message}", Toast.LENGTH_LONG).show() }
     }
 
@@ -946,27 +956,27 @@ class MainActivity : AppCompatActivity() {
         val rot = usable.groupBy { it.rotDeg }.maxByOrNull { it.value.size }?.key
         val set = if (rot == null) emptyList() else usable.filter { it.rotDeg == rot }
         if (set.size < 4 || rot == null) {
-            Toast.makeText(this, "Once GUNDUZ modunda, konumunuzu BILDIGINIZ bir yerde en az 4 Gunes olcumu alin (sabah-ogle-aksam, telefonu biraz dondurerek).", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Önce GÜNDÜZ modunda, konumunuzu BİLDİĞİNİZ bir yerde en az 4 Güneş ölçümü alın (sabah-öğle-akşam, telefonu biraz döndürerek).", Toast.LENGTH_LONG).show()
             return
         }
         val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
-        val latInput = EditText(this).apply { hint = "Enlem (ornek 41.0082)"; setText(calDefault("cal_lat", true)) }
-        val lonInput = EditText(this).apply { hint = "Boylam (ornek 28.9784)"; setText(calDefault("cal_lon", false)) }
+        val latInput = EditText(this).apply { hint = "Enlem (örnek 41.0082)"; setText(calDefault("cal_lat", true)) }
+        val lonInput = EditText(this).apply { hint = "Boylam (örnek 28.9784)"; setText(calDefault("cal_lon", false)) }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 0); addView(latInput); addView(lonInput) }
         AlertDialog.Builder(this)
-            .setTitle("Olcumlerin alindigi GERCEK konum")
-            .setMessage("${set.size} Gunes olcumu kullanilacak. Gercek enlem/boylami girin (ondalik derece, dogu +). Tum olcumler ayni yerden alinmis olmali.")
+            .setTitle("Ölçümlerin alındığı GERÇEK konum")
+            .setMessage("${set.size} Güneş ölçümü kullanılacak. Gerçek enlem/boylamı girin (ondalık derece, doğu +). Tüm ölçümler aynı yerden alınmış olmalı.")
             .setView(box)
-            .setNegativeButton("Iptal", null)
+            .setNegativeButton("İptal", null)
             .setPositiveButton("Kalibre et") { _, _ ->
                 val lat = latInput.text.toString().replace(',', '.').toDoubleOrNull()
                 val lon = lonInput.text.toString().replace(',', '.').toDoubleOrNull()
                 if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
-                    Toast.makeText(this, "Gecersiz enlem/boylam", Toast.LENGTH_SHORT).show(); return@setPositiveButton
+                    Toast.makeText(this, "Geçersiz enlem/boylam", Toast.LENGTH_SHORT).show(); return@setPositiveButton
                 }
                 prefs.edit().putString("cal_lat", latInput.text.toString()).putString("cal_lon", lonInput.text.toString()).apply()
                 val cal = SunSolver.calibrateAtSite(set, lat, lon)
-                if (cal == null) { Toast.makeText(this, "Kalibrasyon hesaplanamadi", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                if (cal == null) { Toast.makeText(this, "Kalibrasyon hesaplanamadı", Toast.LENGTH_LONG).show(); return@setPositiveButton }
                 if (cal.rmsDeg > 0.3 || cal.deltaDeg > 2.0) {
                     resultTextView.text = String.format(Locale.US, "Kalibrasyon REDDEDILDI: artik %.2f°, sapma %.2f°. Girilen konum, saat ya da olcumler tutarsiz; eklenmedi.", cal.rmsDeg, cal.deltaDeg)
                     return@setPositiveButton
@@ -985,12 +995,12 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ MASA (ters cevirme) kalibrasyonu
     private class FlipStep(val axis: Int, val plus: Boolean, val text: String)
     private val flipSteps = listOf(
-        FlipStep(2, true, "1/6  Telefonu duz bir masaya EKRAN YUKARI koyun, dokunmayin."),
-        FlipStep(2, false, "2/6  AYNI yere EKRAN ASAGI cevirin (kamera tavana bakar), dokunmayin."),
-        FlipStep(1, true, "3/6  Telefonu DIK tutun: alt kenari masada, ekran size donuk, bir kitaba/duvara YASLAYIN."),
-        FlipStep(1, false, "4/6  Simdi BAS ASAGI: ust kenari masada, AYNI kitaba AYNI aciyla yaslayin."),
-        FlipStep(0, true, "5/6  YAN yatirin: SOL kenari masada (ekran size donuk), ayni kitaba yaslayin."),
-        FlipStep(0, false, "6/6  Diger yan: SAG kenari masada, ayni sekilde yaslayin.")
+        FlipStep(2, true, "1/6  Telefonu düz bir masaya EKRAN YUKARI koyun, dokunmayın."),
+        FlipStep(2, false, "2/6  AYNI yere EKRAN AŞAĞI çevirin (kamera tavana bakar), dokunmayın."),
+        FlipStep(1, true, "3/6  Telefonu DİK tutun: alt kenarı masada, ekran size dönük, bir kitaba/duvara YASLAYIN."),
+        FlipStep(1, false, "4/6  Şimdi BAŞ AŞAĞI: üst kenarı masada, AYNI kitaba AYNI açıyla yaslayın."),
+        FlipStep(0, true, "5/6  YAN yatırın: SOL kenarı masada (ekran size dönük), aynı kitaba yaslayın."),
+        FlipStep(0, false, "6/6  Diğer yan: SAĞ kenarı masada, aynı şekilde yaslayın.")
     )
     private val flipReadings = HashMap<Int, Array<DoubleArray?>>()
 
@@ -1001,15 +1011,15 @@ class MainActivity : AppCompatActivity() {
         val st = flipSteps[step]
         AlertDialog.Builder(this)
             .setTitle("Masa kalibrasyonu")
-            .setMessage(st.text + "\n\nHazir olunca OLC'e basin ve 4 saniye dokunmayin.")
-            .setNegativeButton("Iptal", null)
-            .setPositiveButton("OLC") { _, _ ->
+            .setMessage(st.text + "\n\nHazır olunca ÖLÇ'e basın ve 4 saniye dokunmayın.")
+            .setNegativeButton("İptal", null)
+            .setPositiveButton("ÖLÇ") { _, _ ->
                 resultTextView.text = "Olculuyor… dokunmayin (${step + 1}/6)"
                 tiltSensor.startRawRecording()
                 aimHandler.postDelayed({
                     val r = tiltSensor.stopRawRecording()
                     if (r == null || !FlipCalibration.isStill(r.second)) {
-                        Toast.makeText(this, "Telefon kipirdadi ya da veri yok: bu adimi tekrarlayin", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Telefon kıpırdadı ya da veri yok: bu adımı tekrarlayın", Toast.LENGTH_LONG).show()
                         startFlipCalibration(step); return@postDelayed
                     }
                     val arr = flipReadings.getOrPut(st.axis) { arrayOfNulls(2) }
@@ -1215,7 +1225,7 @@ class MainActivity : AppCompatActivity() {
                 doubleArrayOf(upUsed[0], upUsed[1], upUsed[2]), doubleArrayOf(vx / nrm, vy / nrm, 1.0 / nrm), noiseSigma, rotDeg))
         }
         saveSunSightings()
-        val note = "$frames kare ortalandi$extraNote. " + (if (usedHorizon) "UFUKLA olculdu (ivmeolcersiz, goz yuksekligi %.1f m).".format(eyeHeightM()) else if (calibrated) "Sensor kalibreli." else "Sensor KALIBRE DEGIL: bilinen konumda 'GUNESLE KALIBRE ET' ile hata kucultun.") + horizonNote +
+        val note = "$frames kare ortalandi$extraNote. " + (if (usedHorizon) "UFUKLA olculdu (ivmeolcersiz, goz yuksekligi %.1f m).".format(eyeHeightM()) else if (calibrated) "Sensor kalibreli." else "Sensor KALIBRE DEGIL: bilinen konumda 'Güneşle kalibre et' ile hata kucultun.") + horizonNote +
             (if (offDeg > 3.0) " Gunes ortada degildi (%.1f°): bir sonrakinde %s cevirip ortalayin.".format(offDeg, dirHint) else "")
         resultTextView.text = sunResultText(note)
         infoTextView.text = String.format(Locale.US, "Gunes: yukseklik %.2f° | merkezden %.1f° | belirsizlik ±%.2f° | titreme ±%.2f°", 90.0 - zApp, offDeg, sigma, spread)
@@ -1235,31 +1245,31 @@ class MainActivity : AppCompatActivity() {
         val epochMs = selectedCaptureEpochMs
         val locator = zenithLocator
         if (bitmap == null || selectedSource != CaptureSource.CAMERA || upMeasured == null || epochMs == null) {
-            Toast.makeText(this, "Once uygulamanin kamerasiyla (sensor fuzyonlu) bir gece fotografi cekin", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Önce uygulamanın kamerasıyla (sensör füzyonlu) bir gece fotoğrafı çekin", Toast.LENGTH_LONG).show()
             return
         }
         if (locator == null) {
-            Toast.makeText(this, "Yildiz katalogu hazir degil, biraz bekleyin", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Yıldız kataloğu hazır değil, biraz bekleyin", Toast.LENGTH_SHORT).show()
             return
         }
         val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
-        val latInput = EditText(this).apply { hint = "Enlem (ornek 41.0082)"; setText(calDefault("cal_lat", true)) }
-        val lonInput = EditText(this).apply { hint = "Boylam (ornek 28.9784)"; setText(calDefault("cal_lon", false)) }
+        val latInput = EditText(this).apply { hint = "Enlem (örnek 41.0082)"; setText(calDefault("cal_lat", true)) }
+        val lonInput = EditText(this).apply { hint = "Boylam (örnek 28.9784)"; setText(calDefault("cal_lon", false)) }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 16, 48, 0)
             addView(latInput); addView(lonInput)
         }
         AlertDialog.Builder(this)
-            .setTitle("Bu fotografin cekildigi gercek konum")
-            .setMessage("Telefon sapmasini ogrenmek icin gercek enlem/boylami girin (ondalik derece, boylam dogu +). Telefon sabitken cekin.")
+            .setTitle("Bu fotoğrafın çekildiği gerçek konum")
+            .setMessage("Telefon sapmasını öğrenmek için gerçek enlem/boylamı girin (ondalık derece, boylam doğu +). Telefon sabitken çekin.")
             .setView(box)
-            .setNegativeButton("Iptal", null)
+            .setNegativeButton("İptal", null)
             .setPositiveButton("Kalibre et") { _, _ ->
                 val lat = latInput.text.toString().replace(',', '.').toDoubleOrNull()
                 val lon = lonInput.text.toString().replace(',', '.').toDoubleOrNull()
                 if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
-                    Toast.makeText(this, "Gecersiz enlem/boylam", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Geçersiz enlem/boylam", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
                 prefs.edit().putString("cal_lat", latInput.text.toString()).putString("cal_lon", lonInput.text.toString()).apply()
@@ -1274,17 +1284,17 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         setProcessingState(false)
                         if (trueUp == null) {
-                            Toast.makeText(this, "Yildizlar cozulemedi, kalibrasyon eklenmedi", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Yıldızlar çözülemedi, kalibrasyon eklenmedi", Toast.LENGTH_LONG).show()
                         } else if (!tiltCalibration.addFrame(rot, upMeasured, trueUp)) {
-                            Toast.makeText(this, "Bu kare ortalamadan cok sapti (>1.5°), atlandi. Sabit tutup tekrar cekin.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Bu kare ortalamadan çok saptı (>1.5°), atlandı. Sabit tutup tekrar çekin.", Toast.LENGTH_LONG).show()
                         } else {
                             saveTiltCalibration()
                             val n = tiltCalibration.frameCount(rot)
                             val res = tiltCalibration.residualDeg(rot)
                             Toast.makeText(
                                 this,
-                                "Kalibrasyon: $n kare" + (if (res.isNaN()) "" else " | tutarlilik ±%.2f°".format(res)) +
-                                    (if (n < 8) " | en az 8-10 kare onerilir" else " | yeterli"),
+                                "Kalibrasyon: $n kare" + (if (res.isNaN()) "" else " | tutarlılık ±%.2f°".format(res)) +
+                                    (if (n < 8) " | en az 8-10 kare önerilir" else " | yeterli"),
                                 Toast.LENGTH_LONG
                             ).show()
                         }
@@ -1298,17 +1308,17 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("kutup_prefs", MODE_PRIVATE)
         if (prefs.getBoolean("howto_seen", false)) return
         AlertDialog.Builder(this)
-            .setTitle("Nasil kullanilir?")
+            .setTitle("Nasıl kullanılır?")
             .setMessage(
-                "1) Acik gokyuzune bakin, telefonu ekrandaki yesil aralikta tutun.\n" +
-                "2) Cizgi yatay, halka dolu olunca 'KONUMU BUL' tusuna basin.\n" +
-                "3) Telefonu sabit tutun (tripod ya da bir yere dayayin).\n" +
-                "4) Uygulama 12 kare ceker: her karede telefonu ayni egimle yana ~90° cevirin. Erken bitirmek icin BITIR.\n" +
-                "5) Sonuc ekranin altinda gorunur. Telefon saati otomatik (ag) olmali.\n\n" +
-                "EN HASSAS (deniz/duz arazi): Gelismis ayarlarda UFUK KULLAN acin; gun batimindan 20-40 dk sonra ufuk + parlak yildizlar ayni karede olacak sekilde alcak tutup cekin (ivmeolcer kullanilmaz).\n\n" +
-                "GUNDUZ icin MOD tusuna dokunun: Gunese dogrultup (ortada olsun) en az 2 olcum alin, aralarinda 1-3 saat olsun.\n\nInce ayarlar 'Gelismis ayarlar' altindadir."
+                "1) Açık gökyüzüne bakın, telefonu ekrandaki yeşil aralıkta tutun.\n" +
+                "2) Çizgi yatay, halka dolu olunca 'Konumu bul' tuşuna basın.\n" +
+                "3) Telefonu sabit tutun (tripod ya da bir yere dayayın).\n" +
+                "4) Uygulama 12 kare çeker: her karede telefonu aynı eğimle yana ~90° çevirin. Erken bitirmek için Bitir'e basın.\n" +
+                "5) Sonuç ekranın altında görünür. Telefon saati otomatik (ağ) olmalı.\n\n" +
+                "EN HASSAS (deniz/düz arazi): Gelişmiş ayarlarda 'Ufku kullan'ı açın; gün batımından 20-40 dk sonra ufuk + parlak yıldızlar aynı karede olacak şekilde alçak tutup çekin (ivmeölçer kullanılmaz).\n\n" +
+                "GÜNDÜZ için 'Gündüz' sekmesine dokunun: Güneşe doğrultup (ortada olsun) en az 2 ölçüm alın, aralarında 1-3 saat olsun.\n\nİnce ayarlar 'Gelişmiş ayarlar' altındadır."
             )
-            .setPositiveButton("Anladim") { _, _ -> prefs.edit().putBoolean("howto_seen", true).apply() }
+            .setPositiveButton("Anladım") { _, _ -> prefs.edit().putBoolean("howto_seen", true).apply() }
             .show()
     }
 
@@ -1318,11 +1328,11 @@ class MainActivity : AppCompatActivity() {
     private fun takePhotoForSelection() {
         if (!warmupNoticeShown && android.os.SystemClock.elapsedRealtime() - appStartMs < SENSOR_WARMUP_MS) {
             warmupNoticeShown = true
-            Toast.makeText(this, "Ipucu: sensorler ilk ~2 dk isinirken kayar; daha dogru sonuc icin uygulamayi biraz acik tutup sonra cekin.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "İpucu: sensörler ilk ~2 dk ısınırken kayar; daha doğru sonuç için uygulamayı biraz açık tutup sonra çekin.", Toast.LENGTH_LONG).show()
         }
         val localImageCapture = imageCapture
         if (localImageCapture == null) {
-            Toast.makeText(this, "Kamera hazir degil", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Kamera hazır değil", Toast.LENGTH_SHORT).show()
             sunBurstActive = false
             return
         }
@@ -1373,7 +1383,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     val useTilt = tilt != null && tilt.quality >= MIN_TILT_QUALITY
                     if (tilt != null && tilt.spreadDeg > SHAKY_TILT_SPREAD_DEG) {
-                        Toast.makeText(this@MainActivity, "Telefon titredi (±%.1f°). Sabit tutup tekrar cekin.".format(tilt.spreadDeg), Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, "Telefon titredi (±%.1f°). Sabit tutup tekrar çekin.".format(tilt.spreadDeg), Toast.LENGTH_LONG).show()
                     }
                     val capturePitch = if (useTilt) tilt!!.pitchDeg else compass.getPitchDegrees()
                     val captureRoll = if (useTilt) tilt!!.rollDeg else compass.getRollDegrees()
@@ -1429,7 +1439,7 @@ class MainActivity : AppCompatActivity() {
                         } catch (e: Exception) {
                             Log.e(TAG, "Kamera fotografi hazirlama hatasi", e)
                             runOnUiThread {
-                                Toast.makeText(this@MainActivity, "Fotograf hazirlanamadi", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, "Fotoğraf hazırlanamadı", Toast.LENGTH_SHORT).show()
                                 if (sunBurstActive) sunBurstStep(null, "Fotograf hazirlanamadi")
                                 else if (burstActive) burstFrameDone(null) else setProcessingState(false)
                             }
@@ -1442,7 +1452,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onError(exc: ImageCaptureException) {
                     restoreAutoExposure()
                     Log.e(TAG, "Fotograf cekme hatasi", exc)
-                    Toast.makeText(this@MainActivity, "Fotograf cekilemedi", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Fotoğraf çekilemedi", Toast.LENGTH_SHORT).show()
                     if (sunBurstActive) sunBurstStep(null, "Fotograf cekilemedi")
                     else if (burstActive) burstFrameDone(null) else { setProcessingState(false); resetCameraSession() }
                 }
@@ -1482,7 +1492,7 @@ class MainActivity : AppCompatActivity() {
             selectedExifAzimuthDeg = null
         }
         val srcLabel = if (source == CaptureSource.CAMERA) "KAMERA" else "GALERI"
-        infoTextView.text = "Secilen kaynak: $srcLabel | HESAPLA butonuna bas"
+        infoTextView.text = "Secilen kaynak: $srcLabel | Hesapla'ya basın"
         resultTextView.text = "Hazir"
         updateCalculateButton()
     }
@@ -1491,7 +1501,7 @@ class MainActivity : AppCompatActivity() {
         val bitmap = selectedBitmap
         val source = selectedSource
         if (bitmap == null || source == null) {
-            Toast.makeText(this, "Once fotograf cek veya galeriden sec", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Önce fotoğraf çek veya galeriden seç", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -1592,7 +1602,7 @@ class MainActivity : AppCompatActivity() {
                 else -> 2.0
             }
             val tiltSigma = Math.hypot(spread, sysSigma)
-            val calNote = (if (calibrated) "Sensor kalibreli (${tiltCalibration.frameCount(rot)} kare)" else "Sensor KALIBRE DEGIL (KALIBRE ET onerilir)") + twilightNote
+            val calNote = (if (calibrated) "Sensor kalibreli (${tiltCalibration.frameCount(rot)} kare)" else "Sensor KALIBRE DEGIL (kalibre etmeniz önerilir)") + twilightNote
             val upUsed = if (calibrated) tiltCalibration.correct(rot, meta.up!!)
                 else ZenithFix.upFromTilt(calibration.pitchDeg.toDouble(), calibration.rollDeg.toDouble())
             val out = if (calibrated) {
@@ -1753,7 +1763,7 @@ class MainActivity : AppCompatActivity() {
             aimGuide.reset()
             setProcessingState(false)
             captureButton.isEnabled = true
-            captureButton.text = "BITIR ($burstIndex/$burstTotal)"
+            captureButton.text = "Bitir ($burstIndex/$burstTotal)"
             resultTextView.text = "Kare $burstIndex/$burstTotal tamam. Telefonu AYNI egimle ~90° yana dondurup sabit tutun (otomatik cekilir; BITIR ile erken bitirin)"
         } else {
             requestFinishBurst()
@@ -1772,7 +1782,7 @@ class MainActivity : AppCompatActivity() {
     private fun finishBurst() {
         burstActive = false
         burstWaiting = false
-        captureButton.text = "KONUMU BUL (CEK)"
+        captureButton.text = "Konumu bul"
         setProcessingState(false)
         resetCameraSession()
         val res = SwingSolver.solve(burstFrames)
@@ -2290,7 +2300,7 @@ class MainActivity : AppCompatActivity() {
         val lat = lastEstimatedLatitude
         val lon = lastEstimatedLongitude
         if (lat == null || lon == null) {
-            Toast.makeText(this, "Once hesaplama yap", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Önce hesaplama yap", Toast.LENGTH_SHORT).show()
             return
         }
         val pts = ArrayList<MapPoint>(); val circ = ArrayList<MapCircle>()
@@ -2389,7 +2399,7 @@ class MainActivity : AppCompatActivity() {
                 super.onDraw(canvas)
                 val y = selectedY ?: return
                 canvas.drawLine(0f, y, width.toFloat(), y, linePaint)
-                canvas.drawText("Ufuk cizgisi secildi - Dokunarak guncelle", 26f, 56f, textPaint)
+                canvas.drawText("Ufuk çizgisi seçildi - Dokunarak güncelle", 26f, 56f, textPaint)
             }
         }.apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -2415,7 +2425,7 @@ class MainActivity : AppCompatActivity() {
                         ).show()
                         dialog.dismiss()
                     } else {
-                        Toast.makeText(this@MainActivity, "Goruntu alanina dokun", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "Görüntü alanına dokun", Toast.LENGTH_SHORT).show()
                     }
                     true
                 } else {

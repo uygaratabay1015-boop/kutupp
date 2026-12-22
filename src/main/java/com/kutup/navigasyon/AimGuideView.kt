@@ -5,8 +5,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.content.ContextCompat
 
 /** Kamera onizlemesinin ustunde: seviye cizgisi, aci olcegi ve "hazir" halkasi. */
 class AimGuideView @JvmOverloads constructor(
@@ -22,6 +26,24 @@ class AimGuideView @JvmOverloads constructor(
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 5f * d; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 14f * d; textAlign = Paint.Align.CENTER; setShadowLayer(4f * d, 0f, 0f, Color.BLACK) }
     private val arc = RectF()
+    private val okColor = ContextCompat.getColor(context, R.color.ready)
+    private val waitColor = ContextCompat.getColor(context, R.color.brass)
+    private val bubble = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.scrim) }
+    private val messagePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.starlight); textSize = 15f * d }
+    private val statPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.mist); textSize = 12f * d }
+
+    // Mesaj saniyede cok kez gelir; yazi yerlesimi yalnizca metin ya da genislik degisince kurulur.
+    private var layoutText = ""
+    private var layoutWidth = 0
+    private var messageLayout: StaticLayout? = null
+
+    private fun messageLayout(message: String, width: Int): StaticLayout {
+        messageLayout?.let { if (message == layoutText && width == layoutWidth) return it }
+        val t = TurkishText.display(message)
+        return StaticLayout.Builder.obtain(t, 0, t.length, messagePaint, width)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+            .also { messageLayout = it; layoutText = message; layoutWidth = width }
+    }
 
     fun setGuide(g: AimGuide) { guide = g }
 
@@ -31,8 +53,28 @@ class AimGuideView @JvmOverloads constructor(
         val s = state ?: return
         val w = width.toFloat(); val h = height.toFloat()
         val cx = w / 2f; val cy = h / 2f
-        val good = if (s.ready) Color.rgb(60, 220, 90) else Color.rgb(255, 214, 10)
-        val rollColor = if (s.rollOk) Color.rgb(60, 220, 90) else Color.rgb(255, 214, 10)
+        // Panel acikken kamera alani daralir: kilavuz cizimi sigmiyorsa yalnizca mesaj gosterilir
+        if (h >= 300f * d) drawGuides(canvas, s, w, h, cx, cy)
+        // Mesaj: panel dugmesinin altinda, satira sigmazsa alta gecen kutu
+        val pad = 14f * d
+        val maxText = (w - 64f * d - 2 * pad).toInt().coerceIn(1, (360f * d).toInt())
+        val layout = messageLayout(s.message, maxText)
+        val stats = "Eğim %d°   Yatay %d°   Titreme %.2f°".format(s.pitchDeg.toInt(), s.rollDeg.toInt(), s.spreadDeg)
+        var textW = statPaint.measureText(stats)
+        for (i in 0 until layout.lineCount) textW = maxOf(textW, layout.getLineWidth(i))
+        val boxTop = 60f * d
+        val boxBottom = boxTop + layout.height + 38f * d
+        canvas.drawRoundRect(cx - textW / 2 - pad, boxTop, cx + textW / 2 + pad, boxBottom, 16f * d, 16f * d, bubble)
+        canvas.save()
+        canvas.translate(cx - layout.width / 2f, boxTop + 9f * d)
+        layout.draw(canvas)
+        canvas.restore()
+        canvas.drawText(stats, cx - statPaint.measureText(stats) / 2, boxBottom - 11f * d, statPaint)
+    }
+
+    private fun drawGuides(canvas: Canvas, s: AimState, w: Float, h: Float, cx: Float, cy: Float) {
+        val good = if (s.ready) okColor else waitColor
+        val rollColor = if (s.rollOk) okColor else waitColor
 
         // Sabit hedef cizgisi (beyaz, iki yan kisa cizgi)
         line.color = Color.argb(200, 255, 255, 255)
@@ -61,19 +103,13 @@ class AimGuideView @JvmOverloads constructor(
         fun yOf(deg: Float) = bottom - (deg.coerceIn(0f, 90f) / 90f) * (bottom - top)
         line.color = Color.argb(120, 255, 255, 255)
         canvas.drawLine(barX, top, barX, bottom, line)
-        line.color = Color.argb(220, 60, 220, 90)
+        line.color = okColor
         line.strokeWidth = 8f * d
         canvas.drawLine(barX, yOf(guide.maxPitchDeg), barX, yOf(guide.minPitchDeg), line)
         line.strokeWidth = 3f * d
-        fill.color = if (s.pitchOk) Color.rgb(60, 220, 90) else Color.rgb(255, 214, 10)
+        fill.color = if (s.pitchOk) okColor else waitColor
         canvas.drawCircle(barX - 14f * d, yOf(s.pitchDeg), 7f * d, fill)
         text.textSize = 12f * d
         canvas.drawText("%d°".format(s.pitchDeg.toInt()), barX - 14f * d, yOf(s.pitchDeg) - 12f * d, text)
-
-        // Mesaj
-        text.textSize = 15f * d
-        canvas.drawText(s.message, cx, h * 0.12f, text)
-        text.textSize = 12f * d
-        canvas.drawText("Egim %d°  Yatay %d°  Titreme %.2f°".format(s.pitchDeg.toInt(), s.rollDeg.toInt(), s.spreadDeg), cx, h * 0.12f + 22f * d, text)
     }
 }
