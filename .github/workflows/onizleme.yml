@@ -20,7 +20,7 @@ jobs:
         run: |
           git config user.name onizleme; git config user.email noreply@github.com
           git add -f testout; git commit -q -m "test ciktilari [skip ci]"
-          for i in 1 2 3; do git pull -q --rebase origin ui-onizleme && git push -q origin HEAD:ui-onizleme && break; sleep 5; done
+          for i in 1 2 3; do git pull -q --rebase --autostash origin ui-onizleme && git push -q origin HEAD:ui-onizleme && break; sleep 5; done
   shots:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -51,4 +51,4 @@ jobs:
         run: |
           git config user.name onizleme; git config user.email noreply@github.com
           git add -f onizleme/out; git commit -q -m "goruntuler [skip ci]"
-          for i in 1 2 3; do git pull -q --rebase origin ui-onizleme && git push -q origin HEAD:ui-onizleme && break; sleep 5; done
+          for i in 1 2 3; do git pull -q --rebase --autostash origin ui-onizleme && git push -q origin HEAD:ui-onizleme && break; sleep 5; done

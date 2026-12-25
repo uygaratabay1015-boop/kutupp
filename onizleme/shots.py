@@ -34,11 +34,16 @@ for c in json.load(open('onizleme/cases.json')):
     try:
         sh('shell','rm -f /sdcard/Download/*.jpg'); prefs()
         f=c['id']+'.jpg'; sh('push','onizleme/'+f,'/sdcard/Download/'+f)
-        sh('shell','content','call','--uri','content://media','--method','scan_volume','--arg','external_primary'); time.sleep(2)
+        sh('shell',f'touch /sdcard/Download/{f}; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{f}'); time.sleep(3)
+        for q in ('com.google.android.documentsui','com.android.documentsui'): sh('shell','am','force-stop',q)
+        d.press('home'); time.sleep(1)
         start(); rid('advancedToggleButton').click(); time.sleep(1)
         find('galleryButton').click(); time.sleep(4)
         t=d(textContains=c['id'])
-        if not t.exists(timeout=5): d.screenshot(f'{O}/secici-{c["id"]}.png')
+        if not t.exists(timeout=5):
+            d.screenshot(f'{O}/secici-{c["id"]}.png'); open(f'{O}/secici-{c["id"]}.xml','w').write(d.dump_hierarchy())
+            d(description='Show roots').click(); time.sleep(2)
+            d.screenshot(f'{O}/kokler-{c["id"]}.png'); d(textMatches='Downloads?').click(); time.sleep(3); d.screenshot(f'{O}/indirilen-{c["id"]}.png')
         t.click(); time.sleep(4)
         find('dateModeManual').click()
         for i,v in (('manualDateInput',c['tarih']),('manualTimeInput',c['saat']),('manualPitchInput',str(c['egim'])),('manualRollInput','0')):
