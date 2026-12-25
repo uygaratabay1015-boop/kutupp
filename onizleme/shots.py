@@ -26,8 +26,8 @@ def find(i):
         pn=rid('advancedPanel').info['bounds']; m=(pn['top']+pn['bottom'])//2; h=(pn['bottom']-pn['top'])//4
         d.swipe(540,m+h,540,m-h,0.4) if up else d.swipe(540,m-h,540,m+h,0.4); time.sleep(.6)
     return rid(i)
-prefs(); start(); shot('ekran-gece')
-rid('dayTab').click(); shot('gunduz'); L('GUNDUZ',rid('latitudeResult').get_text())
+prefs(); start(); time.sleep(5); shot('ekran-gece')
+rid('dayTab').click(); time.sleep(4); shot('gunduz'); L('GUNDUZ',rid('latitudeResult').get_text())
 rid('showMapButton').click(); time.sleep(2); shot('gunduz-harita'); d(text='Dünya').click(); shot('gunduz-dunya'); d(text='Kapat').click()
 res=[]
 for c in json.load(open('onizleme/cases.json')):
@@ -39,12 +39,9 @@ for c in json.load(open('onizleme/cases.json')):
         d.press('home'); time.sleep(1)
         start(); rid('advancedToggleButton').click(); time.sleep(1)
         find('galleryButton').click(); time.sleep(4)
-        t=d(textContains=c['id'])
-        if not t.exists(timeout=5):
-            d.screenshot(f'{O}/secici-{c["id"]}.png'); open(f'{O}/secici-{c["id"]}.xml','w').write(d.dump_hierarchy())
-            d(description='Show roots').click(); time.sleep(2)
-            d.screenshot(f'{O}/kokler-{c["id"]}.png'); d(textMatches='Downloads?').click(); time.sleep(3); d.screenshot(f'{O}/indirilen-{c["id"]}.png')
-        t.click(); time.sleep(4)
+        d.screenshot(f'{O}/secici-{c["id"]}.png')
+        y=d(text='Recent images').info['bounds']['bottom']; d.click(215,y+230); time.sleep(5)
+        if not rid('controlPanel').exists: L('secici kapanmadi'); d.screenshot(f'{O}/secici2-{c["id"]}.png')
         find('dateModeManual').click()
         for i,v in (('manualDateInput',c['tarih']),('manualTimeInput',c['saat']),('manualPitchInput',str(c['egim'])),('manualRollInput','0')):
             find(i).set_text(v); time.sleep(.4)

@@ -31,7 +31,7 @@ jobs:
       - run: |
           rm -f local.properties; chmod +x gradlew; mkdir -p onizleme/out
           ./gradlew assembleDebug --no-daemon 2>&1 | tail -20
-          pip install -q uiautomator2
+          pip install -q uiautomator2 pillow
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -43,7 +43,7 @@ jobs:
           profile: pixel_4
           disable-animations: true
           pre-emulator-launch-script: |
-            find $ANDROID_HOME/emulator/resources -maxdepth 2 | head -80 > onizleme/out/sahne.txt
+            python3 onizleme/karart.py
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene -timezone Europe/Istanbul
           script: python3 onizleme/shots.py
       - name: Yaz

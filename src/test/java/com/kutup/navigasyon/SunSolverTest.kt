@@ -130,7 +130,7 @@ class SunSolverTest {
 
     /** Sapmayi vektorle gider: kamera cercevesinde up' = unit(up - delta), zenit uzakligi yeniden hesaplanir. */
     private fun corrected(s: SunSighting, d: DoubleArray): SunSighting {
-        val u = nrm(doubleArrayOf(s.upCam!![0] - d[0], s.upCam[1] - d[1], s.upCam[2] - d[2])); val v = s.vCam!!
+        val u = nrm(doubleArrayOf(s.upCam!![0] - d[0], s.upCam!![1] - d[1], s.upCam!![2] - d[2])); val v = s.vCam!!
         val z = Math.toDegrees(Math.acos((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]).coerceIn(-1.0, 1.0)))
         return SunSighting(s.epochMs, SunEphemeris.trueZenithDistanceDeg(z), s.sigmaDeg, null, u, v, s.noiseSigmaDeg)
     }
