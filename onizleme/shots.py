@@ -4,9 +4,11 @@ sh=lambda *a: subprocess.run(['adb',*a],capture_output=True,text=True).stdout
 log=open(O+'/log.txt','w')
 def L(*a): print(*a,flush=True); print(*a,file=log,flush=True)
 L('saat',sh('shell','date'))
-sh('shell','settings','put','global','sysui_demo_allowed','1')
-for c in ('enter','clock -e hhmm 2130','network -e wifi hide -e mobile hide -e airplane show','battery -e level 100 -e plugged false','notifications -e visible false'):
-    sh('shell','am broadcast -a com.android.systemui.demo -e command '+c)
+def demo():
+    sh('shell','settings','put','global','sysui_demo_allowed','1')
+    for c in ('enter','clock -e hhmm 2130','network -e wifi hide -e mobile hide -e airplane show','battery -e level 100 -e plugged false','notifications -e visible false'):
+        sh('shell','am broadcast -a com.android.systemui.demo -e command '+c)
+demo()
 apk=subprocess.run("find . -name '*debug*.apk'|head -1",shell=True,capture_output=True,text=True).stdout.strip()
 L(sh('install','-r','-g',apk)); sh('shell','pm','grant',P,'android.permission.CAMERA')
 d=u2.connect(); d.implicitly_wait(6)
@@ -15,7 +17,7 @@ rid=lambda i:d(resourceId=f'{P}:id/{i}')
 def prefs():
     sh('shell','am','force-stop',P); sh('push','onizleme/prefs.xml','/data/local/tmp/p.xml'); sh('shell','chmod','644','/data/local/tmp/p.xml')
     sh('shell',f'run-as {P} mkdir -p shared_prefs'); sh('shell',f"run-as {P} sh -c 'cat /data/local/tmp/p.xml > shared_prefs/kutup_prefs.xml'")
-def start(): sh('shell','am','start','-W','-n',P+'/.MainActivity'); time.sleep(7)
+def start(): sh('shell','am','start','-W','-n',P+'/.MainActivity'); demo(); time.sleep(7)
 def find(i):
     for k in range(9):
         if rid(i).exists(timeout=1): 
@@ -44,10 +46,8 @@ for c in json.load(open('onizleme/cases.json')):
         if not rid('controlPanel').exists: L('secici kapanmadi'); d.screenshot(f'{O}/secici2-{c["id"]}.png')
         find('dateModeManual').click()
         for i,v in (('manualDateInput',c['tarih']),('manualTimeInput',c['saat']),('manualPitchInput',str(c['egim'])),('manualRollInput','0')):
-            find(i).set_text(v); time.sleep(.4)
-        d.set_input_ime(False) if hasattr(d,'set_input_ime') else None
-        d.shell('input keyevent 111'); time.sleep(1)
-        L(c['id'],'alanlar',[rid(i).get_text() if rid(i).exists else None for i in ('manualDateInput','manualTimeInput','manualPitchInput','manualRollInput')])
+            find(i).set_text(v); time.sleep(.6); d.shell('input keyevent 111'); time.sleep(1)
+        find('manualPitchInput'); L(c['id'],'alanlar',[rid(i).get_text() if rid(i).exists else None for i in ('manualDateInput','manualTimeInput','manualPitchInput','manualRollInput')])
         find('calculateButton').click()
         t0=time.time()
         while time.time()-t0<150:
