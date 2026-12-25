@@ -8,7 +8,7 @@ def demo():
     sh('shell','settings','put','global','sysui_demo_allowed','1')
     for c in ('enter','clock -e hhmm 2130','network -e wifi hide -e mobile hide -e airplane show','battery -e level 100 -e plugged false','notifications -e visible false'):
         sh('shell','am broadcast -a com.android.systemui.demo -e command '+c)
-demo()
+demo(); sh('shell','settings','put','global','hide_error_dialogs','1')
 apk=subprocess.run("find . -name '*debug*.apk'|head -1",shell=True,capture_output=True,text=True).stdout.strip()
 L(sh('install','-r','-g',apk)); sh('shell','pm','grant',P,'android.permission.CAMERA')
 d=u2.connect(); d.implicitly_wait(6)
@@ -28,7 +28,7 @@ def find(i):
         pn=rid('advancedPanel').info['bounds']; m=(pn['top']+pn['bottom'])//2; h=(pn['bottom']-pn['top'])//4
         d.swipe(540,m+h,540,m-h,0.4) if up else d.swipe(540,m-h,540,m+h,0.4); time.sleep(.6)
     return rid(i)
-prefs(); start(); time.sleep(5); shot('ekran-gece')
+time.sleep(30); prefs(); start(); time.sleep(5); shot('ekran-gece')
 rid('dayTab').click(); time.sleep(4); shot('gunduz'); L('GUNDUZ',rid('latitudeResult').get_text())
 rid('showMapButton').click(); time.sleep(2); shot('gunduz-harita'); d(text='Dünya').click(); shot('gunduz-dunya'); d(text='Kapat').click()
 res=[]
