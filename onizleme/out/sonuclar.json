@@ -1,0 +1,74 @@
+[
+ {
+  "id": "urgup",
+  "ad": "Ürgüp",
+  "lat": 38.631,
+  "lon": 34.912,
+  "tarih": "2026-12-15",
+  "saat": "21:30",
+  "egim": 55,
+  "sonuc": "KONUMUNUZ\n38.6318°K  34.9113°D\nTahmini hata: ~168 km (%95: ~273 km)",
+  "ayrinti": "Zenit yöntemi | Eşleşen yıldız 40/40 (rms 0.003°) | Görüş açısı 35.5° | Kamera yüksekliği 55° | Pitch/Roll: Manuel | Sensör KALİBRE DEĞİL (kalibre etmeniz önerilir) | Eğim hatası ±1.00° | Saat hatası ±30 sn",
+  "sure": 46
+ },
+ {
+  "id": "istanbul",
+  "ad": "İstanbul",
+  "lat": 41.0082,
+  "lon": 28.9784,
+  "tarih": "2026-12-20",
+  "saat": "22:00",
+  "egim": 50,
+  "sonuc": "KONUMUNUZ\n41.0080°K  28.9762°D\nTahmini hata: ~168 km (%95: ~273 km)",
+  "ayrinti": "Zenit yöntemi | Eşleşen yıldız 40/40 (rms 0.002°) | Görüş açısı 35.5° | Kamera yüksekliği 50° | Pitch/Roll: Manuel | Sensör KALİBRE DEĞİL (kalibre etmeniz önerilir) | Eğim hatası ±1.00° | Saat hatası ±30 sn",
+  "sure": 46
+ },
+ {
+  "id": "erzurum",
+  "ad": "Erzurum",
+  "lat": 39.9055,
+  "lon": 41.2658,
+  "tarih": "2026-12-18",
+  "saat": "19:30",
+  "egim": 60,
+  "sonuc": "KONUMUNUZ\n39.9053°K  41.2655°D\nTahmini hata: ~168 km (%95: ~273 km)",
+  "ayrinti": "Zenit yöntemi | Eşleşen yıldız 40/40 (rms 0.002°) | Görüş açısı 35.5° | Kamera yüksekliği 60° | Pitch/Roll: Manuel | Sensör KALİBRE DEĞİL (kalibre etmeniz önerilir) | Eğim hatası ±1.00° | Saat hatası ±30 sn",
+  "sure": 46
+ },
+ {
+  "id": "londra",
+  "ad": "Londra",
+  "lat": 51.5074,
+  "lon": -0.1278,
+  "tarih": "2026-12-12",
+  "saat": "23:45",
+  "egim": 45,
+  "sonuc": "KONUMUNUZ\n51.5079°K  0.1280°B\nTahmini hata: ~168 km (%95: ~273 km)",
+  "ayrinti": "Zenit yöntemi | Eşleşen yıldız 29/40 (rms 0.004°) | Görüş açısı 35.5° | Kamera yüksekliği 45° | Pitch/Roll: Manuel | Sensör KALİBRE DEĞİL (kalibre etmeniz önerilir) | Eğim hatası ±1.00° | Saat hatası ±30 sn",
+  "sure": 47
+ },
+ {
+  "id": "sidney",
+  "ad": "Sidney",
+  "lat": -33.8688,
+  "lon": 151.2093,
+  "tarih": "2026-12-14",
+  "saat": "15:30",
+  "egim": 55,
+  "sonuc": "KONUMUNUZ\n33.8687°G  151.2077°D\nTahmini hata: ~168 km (%95: ~273 km)",
+  "ayrinti": "Zenit yöntemi | Eşleşen yıldız 39/40 (rms 0.003°) | Görüş açısı 35.5° | Kamera yüksekliği 55° | Pitch/Roll: Manuel | Sensör KALİBRE DEĞİL (kalibre etmeniz önerilir) | Eğim hatası ±1.00° | Saat hatası ±30 sn",
+  "sure": 45
+ },
+ {
+  "id": "quito",
+  "ad": "Quito",
+  "lat": -0.1807,
+  "lon": -78.4678,
+  "tarih": "2026-12-16",
+  "saat": "06:00",
+  "egim": 65,
+  "sonuc": "KONUMUNUZ\n0.1810°G  78.4687°B\nTahmini hata: ~169 km (%95: ~274 km)",
+  "ayrinti": "Zenit yöntemi | Eşleşen yıldız 40/40 (rms 0.001°) | Görüş açısı 35.5° | Kamera yüksekliği 65° | Pitch/Roll: Manuel | Sensör KALİBRE DEĞİL (kalibre etmeniz önerilir) | Eğim hatası ±1.00° | Saat hatası ±30 sn",
+  "sure": 45
+ }
+]
