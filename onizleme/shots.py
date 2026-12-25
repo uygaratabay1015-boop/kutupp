@@ -12,6 +12,10 @@ demo(); sh('shell','settings','put','global','hide_error_dialogs','1')
 apk=subprocess.run("find . -name '*debug*.apk'|head -1",shell=True,capture_output=True,text=True).stdout.strip()
 L(sh('install','-r','-g',apk)); sh('shell','pm','grant',P,'android.permission.CAMERA')
 d=u2.connect(); d.implicitly_wait(6)
+def klavye():
+    time.sleep(1)
+    if 'mInputShown=true' in sh('shell','dumpsys input_method'): d.press('back'); time.sleep(1.2)
+for m in sh('shell','ime list -s').split(): L('ime',m,sh('shell','ime disable '+m).strip())
 shot=lambda n:(time.sleep(1.5),d.screenshot(f'{O}/{n}.png'))
 rid=lambda i:d(resourceId=f'{P}:id/{i}')
 def prefs():
@@ -46,7 +50,7 @@ for c in json.load(open('onizleme/cases.json')):
         if not rid('controlPanel').exists: L('secici kapanmadi'); d.screenshot(f'{O}/secici2-{c["id"]}.png')
         find('dateModeManual').click()
         for i,v in (('manualDateInput',c['tarih']),('manualTimeInput',c['saat']),('manualPitchInput',str(c['egim'])),('manualRollInput','0')):
-            find(i).set_text(v); time.sleep(.6); d.shell('input keyevent 111'); time.sleep(1)
+            find(i).set_text(v); time.sleep(.6); klavye()
         find('manualPitchInput'); L(c['id'],'alanlar',[rid(i).get_text() if rid(i).exists else None for i in ('manualDateInput','manualTimeInput','manualPitchInput','manualRollInput')])
         find('calculateButton').click()
         t0=time.time()
