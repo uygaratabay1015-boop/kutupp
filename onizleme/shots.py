@@ -22,7 +22,10 @@ def prefs():
     sh('shell','am','force-stop',P); sh('push','onizleme/prefs.xml','/data/local/tmp/p.xml'); sh('shell','chmod','644','/data/local/tmp/p.xml')
     sh('shell',f'run-as {P} mkdir -p shared_prefs'); sh('shell',f"run-as {P} sh -c 'cat /data/local/tmp/p.xml > shared_prefs/kutup_prefs.xml'")
 def start(): sh('shell','am','start','-W','-n',P+'/.MainActivity'); demo(); time.sleep(7)
-def find(i):
+def find(i,top=False):
+    if top:
+        for k in range(5):
+            pn=rid('advancedPanel').info['bounds']; d.swipe(540,pn['top']+60,540,pn['bottom']-40,0.15); time.sleep(.5)
     for k in range(9):
         if rid(i).exists(timeout=1): 
             b=rid(i).info['bounds']; pn=rid('advancedPanel').info['bounds']
@@ -35,6 +38,13 @@ def find(i):
 time.sleep(30); prefs(); start(); time.sleep(5); shot('ekran-gece')
 rid('dayTab').click(); time.sleep(4); shot('gunduz'); L('GUNDUZ',rid('latitudeResult').get_text())
 rid('showMapButton').click(); time.sleep(2); shot('gunduz-harita'); d(text='Dünya').click(); shot('gunduz-dunya'); d(text='Kapat').click()
+import math
+cam=sh('shell','dumpsys media.camera')
+def num(k,n):
+    m=re.search(re.escape(k)+r'[^\n]*\n\s*\[([^\]]*)\]',cam); L(k,m and m[1]); return [float(x) for x in m[1].split()[:n]]
+fl=num('android.lens.info.availableFocalLengths',1)[0]; ph=num('android.sensor.info.physicalSize',2)
+fov=2*math.degrees(math.atan(max(ph)/(2*fl))); L('kamera gorus acisi',fov)
+L(subprocess.run(['python3','onizleme/gen.py',f'{fov:.3f}'],capture_output=True,text=True))
 res=[]
 for c in json.load(open('onizleme/cases.json')):
     try:
@@ -52,12 +62,12 @@ for c in json.load(open('onizleme/cases.json')):
         for i,v in (('manualDateInput',c['tarih']),('manualTimeInput',c['saat']),('manualPitchInput',str(c['egim'])),('manualRollInput','0')):
             find(i).set_text(v); time.sleep(.6); klavye()
         find('manualPitchInput'); L(c['id'],'alanlar',[rid(i).get_text() if rid(i).exists else None for i in ('manualDateInput','manualTimeInput','manualPitchInput','manualRollInput')])
-        find('calculateButton').click()
+        find('calculateButton',True).click()
         t0=time.time()
         while time.time()-t0<150:
             time.sleep(2); r=rid('latitudeResult').get_text()
             if 'KONUMUNUZ' in r or 'emedi' in r or 'hata' in r.lower(): break
-        find('azimutuResult'); info=rid('azimutuResult').get_text(); shot('gece-'+c['id']+'-ayrinti')
+        find('azimutuResult',True); info=rid('azimutuResult').get_text(); shot('gece-'+c['id']+'-ayrinti')
         rid('advancedToggleButton').click(); shot('gece-'+c['id'])
         rid('showMapButton').click(); time.sleep(2); shot('gece-'+c['id']+'-harita')
         if d(text='Kapat').exists(timeout=2): d(text='Kapat').click()
